@@ -72,6 +72,9 @@ s.io.on("reconnect_attempt", () => {
     s.on("authError", (data) => {
       console.warn("🔐 Socket auth rejected:", data?.message);
     });
+    s.on("accountSuspended", () => {
+      window.dispatchEvent(new Event("sessionExpired"));
+    });
      s.io.on("reconnect_failed", () => {
       console.warn("🔁 Reconnection attempts exhausted — forcing manual reconnect");
       setTimeout(() => {
@@ -104,15 +107,12 @@ s.io.on("reconnect_attempt", () => {
       setOnlineUsers(new Set(users));
     });
 
-    s.on("userLocationUpdated", ({ userId, coords }) => {
-      console.log("User moved:", userId, coords);
-    });
 
     return () => {
       console.log("🧹 Cleaning up global socket connection...");
       s.disconnect();
     };
-  }, [token]); // ← empty deps: socket created once on mount
+  }, [token]); // socket is (re)created only when the token changes
 
 
 useEffect(() => {

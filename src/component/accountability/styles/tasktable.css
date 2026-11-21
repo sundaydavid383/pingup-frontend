@@ -444,11 +444,11 @@
           transition: var(--transition-default);
         }
         .tt-action-btn--reflect {
-          background: rgba(139,92,246,.06);
-          border-color: rgba(139,92,246,.2);
-          color: #8b5cf6;
+          background: rgba(79,120,230,.06);
+          border-color: rgba(79,120,230,.2);
+          color: var(--brand-400);
         }
-        .tt-action-btn--reflect:hover { background: rgba(139,92,246,.13); }
+        .tt-action-btn--reflect:hover { background: rgba(79,120,230,.13); }
         .tt-action-btn--checkin {
           background: rgba(239,68,68,.06);
           border-color: rgba(239,68,68,.2);

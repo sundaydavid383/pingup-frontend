@@ -8,6 +8,14 @@ import CustomAlert from "../component/shared/CustomAlert";
 import Loading from "../component/shared/Loading";
 import "../styles/authcontainer.css";
 
+// Google sign-in returns short error codes — show people a sentence instead.
+const AUTH_ERRORS = {
+  AccountSuspended: "Your account is suspended. Contact support if you think this is a mistake.",
+  GoogleLoginFailed: "Google sign-in didn't work. Please try again.",
+  RedirectFailed: "Google sign-in didn't finish. Please try again.",
+  NoCode: "Google sign-in was cancelled.",
+};
+
 const AuthContainer = ({ initialError, initialTab = 'login', onClose, isModal = false }) => {
   const location = useLocation();
   const [activeTab, setActiveTab] = useState(initialTab || location.state?.activeTab || "login");
@@ -22,7 +30,7 @@ const AuthContainer = ({ initialError, initialTab = 'login', onClose, isModal = 
 
   useEffect(() => {
     if (!initialError) return;
-    setAlert({ show: true, message: initialError, type: "error" });
+    setAlert({ show: true, message: AUTH_ERRORS[initialError] || initialError, type: "error" });
     const timer = setTimeout(() => {
       setAlert({ show: false, message: "", type: "error" });
       window.history.replaceState({}, "", "/");

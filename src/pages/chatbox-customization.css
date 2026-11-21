@@ -25,13 +25,13 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --primary: var(--primary);
-    --primary-hover: #6366f1;
+    --primary-hover: var(--primary);
     --input-bg-color: #2c2c2c;
     --input-text-color: #ffffff;
     --input-placeholder: #666666;
     --input-bg-focus: #333333;
     --input-accent: var(--primary);
-    --btn-hover: #6366f1;
+    --btn-hover: var(--primary);
     --secondary: #e0e0e0;
     --opaque-primary: rgba(129, 140, 248, 0.2);
     --deeper-opaque-secondary: rgba(44, 44, 44, 0.8);
@@ -48,14 +48,14 @@
   }
 
   .media-dropdown label:hover {
-    background: rgba(99, 102, 241, 0.15);
+    background: rgba(var(--primary-rgb), 0.15);
   }
 
   /* Reply bar adjustments */
   .reply-bar {
     background: linear-gradient(135deg, 
-      rgba(99, 102, 241, 0.15) 0%, 
-      rgba(99, 102, 241, 0.08) 100%);
+      rgba(var(--primary-rgb), 0.15) 0%, 
+      rgba(var(--primary-rgb), 0.08) 100%);
   }
 }
 
@@ -68,7 +68,7 @@
 
 /* ===== BRAND CUSTOMIZATION - PURPLE ===== */
 .chatbox-theme-purple {
-  --primary: #9333ea;
+  --primary: var(--primary-hover);
   --primary-hover: #7d2df3;
   --btn-hover: #6d28d9;
 }

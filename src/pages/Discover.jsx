@@ -1,15 +1,11 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import axios from "axios";
-import { Users, Search, Sprout, X, ChevronDown, ChevronUp } from "lucide-react";
+import { Users, Search, X, RefreshCw } from "lucide-react";
 import UserCard from "../component/UserCard";
 import InfiniteScrollTrigger from "../component/InfiniteScrollTrigger";
-import CustomDropdown from "../component/shared/CustomDropdown";
-import "./discoveries.css";
 import { useAuth } from "../context/AuthContext";
 import SkeletonUserCard from "../component/skeleton/SkeletonUserCard";
-import RefreshButton from "../component/shared/RefreshButton";
 
-const DISCOVER_SCROLL_KEY     = "discover_scroll_position";
 const DISCOVER_DATA_KEY       = "discover_cached_data";
 const DISCOVER_TIMESTAMP_KEY  = "discover_cached_timestamp";
 // Relationship state (isFollowing, connectionStatus) is volatile — cache it
@@ -27,11 +23,7 @@ export default function Discover() {
   const [loadingMore,      setLoadingMore]      = useState(false);
   const [fetchError,       setFetchError]       = useState(false);
   const [error,            setError]            = useState("");
-  const [openDropdownId,   setOpenDropdownId]   = useState(null);
-  const [filters,          setFilters]          = useState({ city: "", country: "", occupation: "" });
   const [isRefreshing,     setIsRefreshing]     = useState(false);
-  const [isSticky,         setIsSticky]         = useState(false);
-  const [isFilterExpanded, setIsFilterExpanded] = useState(false);
 
   const pageRef      = useRef(1);
   // isFetching ref prevents double-fetches from React strict mode / fast nav
@@ -129,12 +121,9 @@ export default function Discover() {
     }
 
     const params = new URLSearchParams({
-      q:          input,
-      city:       filters.city,
-      country:    filters.country,
-      occupation: filters.occupation,
-      page:       currentPage,
-      limit:      20,
+      q:     input,
+      page:  currentPage,
+      limit: 20,
     });
 
     isFetching.current = true;
@@ -159,7 +148,7 @@ export default function Discover() {
       setLoadingMore(false);
       isFetching.current = false;
     }
-  }, [BASE, input, filters]);
+  }, [BASE, input]);
 
   const applySearch = () => {
     isSearchMode.current = true;
@@ -205,42 +194,11 @@ export default function Discover() {
     }
   }, [hasMore, loadingMore, loadingInitial, BASE, searchUsers]);
 
-  // ── Sticky header ─────────────────────────────────────────────────────────
-  useEffect(() => {
-    const onScroll = () => setIsSticky(window.scrollY > 10);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
-  // ── Persist scroll position ───────────────────────────────────────────────
-  useEffect(() => {
-    const savedScroll = sessionStorage.getItem(DISCOVER_SCROLL_KEY);
-    if (savedScroll) {
-      setTimeout(() => window.scrollTo(0, parseInt(savedScroll, 10)), 120);
-    }
-  }, []);
-
-  useEffect(() => {
-    const onScroll = () =>
-      sessionStorage.setItem(DISCOVER_SCROLL_KEY, String(window.scrollY));
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
   // ── Initial load ──────────────────────────────────────────────────────────
   useEffect(() => {
     isSearchMode.current = false;
     fetchSuggestions(false);
   }, []);
-
-  // ── Filter change → re-search ─────────────────────────────────────────────
-  useEffect(() => {
-    const hasFilter = filters.city || filters.country || filters.occupation;
-    if (hasFilter) {
-      isSearchMode.current = true;
-      searchUsers(true);
-    }
-  }, [filters]);
 
   // ── Refresh ───────────────────────────────────────────────────────────────
   const handleRefresh = () => {
@@ -254,13 +212,11 @@ export default function Discover() {
     });
   };
 
-  // ── Clear filters ─────────────────────────────────────────────────────────
+  // ── Clear search ─────────────────────────────────────────────────────────
   const clearAll = () => {
     setInput("");
-    setFilters({ city: "", country: "", occupation: "" });
     isSearchMode.current = false;
     isFetching.current   = false;
-    setIsFilterExpanded(false);
     fetchSuggestions(true);
   };
 
@@ -268,6 +224,20 @@ export default function Discover() {
   // When a user follows/unfollows or sends/accepts a connection inside a card,
   // the card calls onUserUpdate with the updated user object.
   // We patch it in state AND in the cache so the button reflects immediately.
+  // "✕" on a suggestion: remove it now, and hide that person for 60 days.
+  const handleDismiss = useCallback((dismissedId) => {
+    setUsers((prev) => {
+      const next = prev.filter((u) => String(u._id) !== String(dismissedId));
+      writeCache(next);
+      return next;
+    });
+    axios
+      .post(`${BASE}/api/user/suggestions/${dismissedId}/dismiss`, {}, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+      })
+      .catch(() => {});
+  }, []);
+
   const handleUserUpdate = useCallback((updatedUser) => {
     setUsers((prev) => {
       const next = prev.map((u) =>
@@ -278,241 +248,111 @@ export default function Discover() {
     });
   }, []);
 
-  const hasActiveFilter = input || filters.city || filters.country || filters.occupation;
+  const hasActiveFilter = Boolean(input.trim());
 
   return (
-    <div className="discover-page min-h-screen pb-10">
-      {/* ── STICKY SEARCH HEADER ── */}
-      <div
-        id="discover-search-wrapper"
-        className={`discover_search_wrapper fixed left-0 right-0 top-0 md:sticky md:top-0 z-30 transition-all duration-300 ${
-          isSticky ? "py-1" : "py-2"
-        }`}
-      >
-        <div className="max-w-6xl mx-auto px-5 flex flex-col justify-center items-center">
-          <div className="discover_search_bar w-[90%]">
-            <div className="flex flex-col gap-3">
-              {/* Search input row */}
-              <div className="max-h-10 relative flex">
-                <input
-                  type="text"
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="Search name, location, or occupation…"
-                  className="discoveries_iput w-[80%]"
-                  onKeyDown={(e) => e.key === "Enter" && applySearch()}
-                />
-                <button
-                  onClick={applySearch}
-                  aria-label="Search"
-                  className="discoveries_btn"
-                >
-                  <Search size={16} />
-                </button>
-
-                {hasActiveFilter && (
-                  <button
-                    onClick={clearAll}
-                    className="discoveries_clear_btn hidden md:flex items-center gap-2 text-sm font-medium transition-colors"
-                  >
-                    <X size={15} />
-                    <span>Clear</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Mobile filter toggle */}
-              <button
-                onClick={() => setIsFilterExpanded(!isFilterExpanded)}
-                className="discover_filter_toggle md:hidden flex items-center justify-between w-full px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-              >
-                <span className="flex items-center gap-2">
-                  <span>Filters</span>
-                  {(filters.city || filters.country || filters.occupation) && (
-                    <span
-                      style={{
-                        background: "var(--primary-color)",
-                        color: "#fff",
-                        fontSize: "10px",
-                        padding: "2px 8px",
-                        borderRadius: "99px",
-                        fontWeight: 700,
-                        letterSpacing: "0.04em",
-                      }}
-                    >
-                      Active
-                    </span>
-                  )}
-                </span>
-                {isFilterExpanded ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
-              </button>
-
-              {/* Filter dropdowns */}
-              <div
-                className={`flex-wrap gap-2 overflow-visible ${
-                  isFilterExpanded ? "flex" : "hidden md:flex"
-                }`}
-              >
-                <CustomDropdown
-                  id="city"
-                  label="City"
-                  options={["Ikeja", "Mumbai", "London"]}
-                  value={filters.city}
-                  onChange={(val) => setFilters((p) => ({ ...p, city: val }))}
-                  openDropdownId={openDropdownId}
-                  setOpenDropdownId={setOpenDropdownId}
-                  setInput={setInput}
-                />
-                <CustomDropdown
-                  id="country"
-                  label="Country"
-                  options={["Nigeria", "India", "USA", "UK"]}
-                  value={filters.country}
-                  onChange={(val) => setFilters((p) => ({ ...p, country: val }))}
-                  openDropdownId={openDropdownId}
-                  setOpenDropdownId={setOpenDropdownId}
-                  setInput={setInput}
-                />
-                <CustomDropdown
-                  id="occupation"
-                  label="Occupation"
-                  options={["Developer", "Designer", "Engineer"]}
-                  value={filters.occupation}
-                  onChange={(val) => setFilters((p) => ({ ...p, occupation: val }))}
-                  openDropdownId={openDropdownId}
-                  setOpenDropdownId={setOpenDropdownId}
-                  setInput={setInput}
-                />
-
-                {hasActiveFilter && (
-                  <button
-                    onClick={clearAll}
-                    className="discover_clear_all_btn md:hidden w-full flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-colors"
-                  >
-                    <X size={15} />
-                    <span>Clear All Filters</span>
-                  </button>
-                )}
-              </div>
-            </div>
+    <div className="dv">
+      <div className="dv-wrap">
+        <header className="dv-head">
+          <div>
+            <h1 className="dv-title">Discover</h1>
+            <p className="dv-sub">
+              People you may know — suggested from mutual connections, shared interests, your church role and where you live.
+            </p>
           </div>
+          <button type="button" className="pro-btn pro-btn-secondary" onClick={handleRefresh} disabled={isRefreshing}>
+            <RefreshCw size={15} className={isRefreshing ? "animate-spin" : ""} />
+            Refresh
+          </button>
+        </header>
 
-          <div className="discover-refresh-row">
-            <RefreshButton
-              onRefresh={handleRefresh}
-              isRefreshing={isRefreshing}
+        <form
+          className="dv-search"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (input.trim()) applySearch();
+            else clearAll();
+          }}
+        >
+          <div className="dv-search-box">
+            <Search size={16} />
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Search by name, username, bio or full email"
+              aria-label="Search people"
             />
+            {input && (
+              <button type="button" className="dv-search-clear" onClick={clearAll} aria-label="Clear search">
+                <X size={14} />
+              </button>
+            )}
           </div>
-        </div>
-      </div>
-
-      {/* ── MAIN CONTENT ── */}
-      <div className="max-w-6xl mx-auto px-5 discover_content_container">
-        <div className="discover-page-head">
-          <div className="discover-eyebrow">
-            <span>✦</span> People
-          </div>
-          <h1 className="discover-h1">
-            Discover <em>people</em>
-          </h1>
-          <p className="discover-sub">
-            Find and connect with people who share your interests and passions.
-          </p>
-        </div>
+          <button type="submit" className="pro-btn pro-btn-primary">Search</button>
+        </form>
 
         {!loadingInitial && users.length > 0 && (
-          <div className="discover-meta-bar">
-            <p className="discover-result-count">
-              Showing <strong>{users.length}</strong>{" "}
-              {hasActiveFilter ? "results" : "suggested people"}
-            </p>
+          <div className="dv-meta">
+            <span>{hasActiveFilter && isSearchMode.current ? <>Results for <strong>“{input.trim()}”</strong></> : <strong>Suggested for you</strong>}</span>
+            <span>{users.length} {users.length === 1 ? "person" : "people"}</span>
           </div>
         )}
 
         {loadingInitial && (
-          <div className="grid discoveries_grid">
-            {Array.from({ length: 9 }).map((_, idx) => (
-              <SkeletonUserCard key={idx} />
-            ))}
+          <div className="dv-grid">
+            {Array.from({ length: 6 }).map((_, idx) => <SkeletonUserCard key={idx} />)}
           </div>
         )}
 
         {!loadingInitial && users.length > 0 && (
-          <div className="discoveries_grid pb-20">
+          <div className="dv-grid">
             {users.map((userItem) => (
               <UserCard
                 key={String(userItem._id)}
                 user={userItem}
                 onUserUpdate={handleUserUpdate}
+                onDismiss={hasActiveFilter && isSearchMode.current ? undefined : handleDismiss}
               />
             ))}
           </div>
         )}
 
         {!loadingInitial && users.length === 0 && !error && (
-          <div className="disc-empty">
-            <div className="disc-empty-orbit">
-              <Users size={26} />
-            </div>
-            <p className="disc-empty-title">No results found</p>
-            <p className="disc-empty-text">
-              Try different search terms or clear your filters to explore everyone.
+          <div className="dv-empty">
+            <Users size={24} style={{ margin: "0 auto 10px", color: "var(--pro-faint)" }} />
+            <p className="dv-empty-title">{hasActiveFilter ? "No one matches that search" : "No suggestions yet"}</p>
+            <p className="dv-empty-text">
+              {hasActiveFilter ? "Try a different name or username." : "Suggestions appear as more people join and you make connections."}
             </p>
           </div>
         )}
 
         {error && !loadingInitial && (
-          <div className="disc-empty">
-            <p className="disc-empty-title">{error}</p>
+          <div className="dv-empty">
+            <p className="dv-empty-title">{error}</p>
+            <p className="dv-empty-text">Check your connection and try again.</p>
           </div>
         )}
 
-        {loadingMore && (
-          <div className="disc-loading-more">
-            <span className="disc-loading-dot" />
-            <span className="disc-loading-dot" />
-            <span className="disc-loading-dot" />
-            <span style={{ marginLeft: 6 }}>Loading more</span>
-          </div>
-        )}
+        {loadingMore && <p className="dv-loading">Loading more people…</p>}
 
         {fetchError && !loadingMore && (
-          <div style={{ display: "flex", justifyContent: "center", padding: "24px 0" }}>
+          <div style={{ display: "flex", justifyContent: "center", padding: "20px 0" }}>
             <button
-              onClick={() =>
-                isSearchMode.current ? searchUsers(false) : fetchMore()
-              }
-              style={{
-                padding: "10px 28px",
-                background: "var(--primary-color)",
-                color: "#fff",
-                borderRadius: "10px",
-                fontFamily: "'Sora', sans-serif",
-                fontWeight: 600,
-                fontSize: "13px",
-                border: "none",
-                cursor: "pointer",
-                boxShadow: "0 4px 14px rgba(59,92,203,0.3)",
-              }}
+              type="button"
+              className="pro-btn pro-btn-secondary"
+              onClick={() => (isSearchMode.current ? searchUsers(false) : fetchMore())}
             >
-              Retry
+              Try again
             </button>
           </div>
         )}
-      </div>
 
-      <InfiniteScrollTrigger
-        onReachBottom={fetchMore}
-        enabled={hasMore && !loadingInitial}
-      />
-
-      <div className="disc-footer">
-        <div className="disc-footer-rule" />
-        <div className="disc-footer-badge">
-          <Sprout size={13} style={{ color: "#16a34a", opacity: 0.8 }} />
-          Connect &amp; Grow
-        </div>
+        <InfiniteScrollTrigger onReachBottom={fetchMore} enabled={hasMore && !loadingInitial} />
       </div>
     </div>
   );
+
 }

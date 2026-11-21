@@ -1,239 +1,76 @@
-import React from 'react';
-import { useNavigate } from 'react-router-dom';
-import { APP_NAME } from '../../constants/appConfig';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
+import React, { useState } from "react";
+import { Link } from "react-router-dom";
+import { MessageCircleQuestion, Info, Users, RefreshCw, ChevronRight } from "lucide-react";
+import { APP_NAME } from "../../constants/appConfig";
+import { useSupportChat } from "../../context/SupportChatContext";
+import { Section } from "./shared";
 
-const HelpAbout = ({ isEmbedded = false }) => {
-  const navigate = useNavigate();
+export default function HelpAbout() {
+  const { setSupportOpen } = useSupportChat() || {};
+  const [checking, setChecking] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState("");
 
-  const helpLinks = [
-    {
-      id: 'help-center',
-      label: 'Help Center',
-      description: 'Browse FAQs and guides',
-      url: 'https://help.example.com'
-    },
-    {
-      id: 'contact-support',
-      label: 'Contact Support',
-      description: 'Get help from our team',
-      url: 'mailto:support@example.com'
-    },
-    {
-      id: 'terms',
-      label: 'Terms & Conditions',
-      description: 'Read our terms of service',
-      url: 'https://example.com/terms'
-    },
-    {
-      id: 'privacy',
-      label: 'Privacy Policy',
-      description: 'Review our privacy practices',
-      url: 'https://example.com/privacy'
+  const checkForUpdate = async () => {
+    setChecking(true);
+    setUpdateMsg("");
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      await reg?.update();
+      if (reg?.waiting) {
+        setUpdateMsg("Update found — reloading…");
+        reg.waiting.postMessage({ type: "SKIP_WAITING" });
+        setTimeout(() => window.location.reload(), 600);
+      } else {
+        setUpdateMsg("You’re on the latest version.");
+      }
+    } catch {
+      setUpdateMsg("Couldn’t check right now.");
+    } finally {
+      setChecking(false);
     }
-  ];
-
-  const appInfo = {
-    name: APP_NAME,
-    version: '1.0.0',
-    buildNumber: '2026.02.01',
-    lastUpdated: 'February 1, 2026'
   };
 
+  const links = [
+    { icon: MessageCircleQuestion, label: "Chat with support", desc: "Ask a question or report a problem", onClick: () => setSupportOpen?.(true) },
+    { icon: Users, label: "Community guidelines", desc: "How we keep this space safe", to: "/community" },
+    { icon: Info, label: `About ${APP_NAME}`, desc: "Our story and mission", to: "/about" },
+  ];
+
   return (
-    <div className="sr-page sr-stagger">
-      {!isEmbedded && (
-        <div className="max-w-2xl mx-auto p-4 md:p-6">
-          {/* Header */}
-          <div className="flex items-center gap-3 mb-8">
-            <button
-              onClick={() => navigate(-1)}
-              className="flex items-center justify-center w-10 h-10 rounded-xl transition-all duration-300 hover:scale-105 active:scale-95"
-              style={{
-                background: 'var(--form-bg)',
-                border: '1px solid var(--input-border)',
-                boxShadow: '0 4px 14px rgba(0,0,0,0.08)'
-              }}
-            >
-              <ArrowLeft
-                className="w-5 h-5"
-                style={{ color: 'var(--text-main)' }}
-              />
+    <>
+      <Section eyebrow="Help" title="We’re here for you">
+        <div className="sc-card" style={{ padding: 6 }}>
+          {links.map(({ icon: Icon, label, desc, to, onClick }) => {
+            const inner = (
+              <>
+                <span className="st-device-icon"><Icon size={18} /></span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span className="sc-row-label" style={{ display: "block" }}>{label}</span>
+                  <span className="sc-row-desc">{desc}</span>
+                </span>
+                <ChevronRight size={16} color="var(--sc-text-3)" />
+              </>
+            );
+            return to ? (
+              <Link key={label} to={to} className="st-link-row">{inner}</Link>
+            ) : (
+              <button key={label} type="button" onClick={onClick} className="st-link-row">{inner}</button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section eyebrow="About" title={APP_NAME}>
+        <div className="sc-card">
+          <p className="sc-row-desc" style={{ margin: "0 0 14px" }}>Connect, grow spiritually, and walk daily in faith — together.</p>
+          <div className="st-actions">
+            <button className="sc-btn sc-btn-ghost sc-btn-sm" onClick={checkForUpdate} disabled={checking}>
+              <RefreshCw size={14} className={checking ? "st-spin" : ""} /> Check for updates
             </button>
-
-            <div>
-              <h1
-                className="text-2xl md:text-3xl font-bold"
-                style={{
-                  color: 'var(--text-main)',
-                  letterSpacing: '-0.03em'
-                }}
-              >
-                Help & About
-              </h1>
-
-              <p
-                className="text-sm mt-1"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Support resources and app information
-              </p>
-            </div>
+            {updateMsg && <span className="sc-row-desc">{updateMsg}</span>}
           </div>
         </div>
-      )}
-
-      <div className={!isEmbedded ? 'max-w-2xl mx-auto p-4 md:p-6' : ''}>
-        {/* Help Section */}
-        <div className="mb-10">
-          <p className="sr-section-heading">Need Help?</p>
-
-          <div className="flex flex-col gap-3 mt-4">
-            {helpLinks.map((link) => (
-              <a
-                key={link.id}
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between p-4 rounded-2xl transition-all duration-300 hover:scale-[1.015] active:scale-[0.99]"
-                style={{
-                  background: 'var(--form-bg)',
-                  border: '1px solid var(--input-border)',
-                  boxShadow: '0 6px 18px rgba(0,0,0,0.06)'
-                }}
-              >
-                <div className="min-w-0">
-                  <span
-                    className="block font-semibold"
-                    style={{
-                      color: 'var(--text-main)',
-                      fontSize: '0.96rem'
-                    }}
-                  >
-                    {link.label}
-                  </span>
-
-                  <span
-                    className="block mt-1 text-sm"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    {link.description}
-                  </span>
-                </div>
-
-                <ExternalLink
-                  size={18}
-                  style={{
-                    color: 'var(--text-secondary)',
-                    flexShrink: 0
-                  }}
-                />
-              </a>
-            ))}
-          </div>
-        </div>
-
-        {/* Divider */}
-        <div
-          className="my-8"
-          style={{
-            height: '1px',
-            background:
-              'linear-gradient(90deg, transparent, var(--input-border), transparent)'
-          }}
-        />
-
-        {/* About Section */}
-        <div>
-          <p className="sr-section-heading">
-            About {appInfo.name}
-          </p>
-
-          <div
-            className="mt-4 rounded-3xl p-6 text-center"
-            style={{
-              background: 'var(--form-bg)',
-              border: '1px solid var(--input-border)',
-              boxShadow: '0 10px 30px rgba(0,0,0,0.08)'
-            }}
-          >
-            <h2
-              style={{
-                fontFamily: 'Syne, sans-serif',
-                fontSize: '1.7rem',
-                fontWeight: 800,
-                color: 'var(--text-main)',
-                letterSpacing: '-0.04em',
-                marginBottom: '12px'
-              }}
-            >
-              {appInfo.name}
-            </h2>
-
-            <div
-              className="flex flex-col gap-2"
-              style={{
-                color: 'var(--text-secondary)',
-                fontSize: '.88rem'
-              }}
-            >
-              <span>
-                <strong style={{ color: 'var(--text-main)' }}>
-                  Version:
-                </strong>{' '}
-                {appInfo.version}
-              </span>
-
-              <span>
-                <strong style={{ color: 'var(--text-main)' }}>
-                  Build:
-                </strong>{' '}
-                {appInfo.buildNumber}
-              </span>
-
-              <span>
-                <strong style={{ color: 'var(--text-main)' }}>
-                  Last Updated:
-                </strong>{' '}
-                {appInfo.lastUpdated}
-              </span>
-            </div>
-
-            <div
-              className="my-5"
-              style={{
-                height: '1px',
-                background:
-                  'linear-gradient(90deg, transparent, var(--input-border), transparent)'
-              }}
-            />
-
-            <p
-              className="whitespace-pre-wrap leading-relaxed text-[0.9rem]"
-              style={{
-                color: 'var(--text-secondary)'
-              }}
-            >
-              Connecting spiritually, sharing scriptures, and growing together with {APP_NAME}.
-            </p>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="mt-8 text-center">
-          <p
-            className="text-xs"
-            style={{
-              color: 'var(--text-secondary)',
-              opacity: 0.85
-            }}
-          >
-            © 2024–2026 Newsprings Youth. All rights reserved.
-          </p>
-        </div>
-      </div>
-    </div>
+      </Section>
+    </>
   );
-};
-
-export default HelpAbout;
+}

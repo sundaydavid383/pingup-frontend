@@ -4,11 +4,12 @@ import { FaThumbsDown } from "react-icons/fa";
 import { ThumbsDown as ThumbDownOutline } from "lucide-react";
 import axiosBase from "../utils/axiosBase";
 import { useNavigate } from "react-router-dom";
+import formatCount from "../utils/formatCount";
 
 const DislikeButton = ({ 
   postId, post, onToggle,
    disliked, setDisliked, dislikesCount,
-    setDislikesCount }) => {
+    setDislikesCount, variant }) => {
   const { user: currentUser } = useAuth() || {};
   const userId = currentUser?._id;
   const navigate = useNavigate();
@@ -65,6 +66,21 @@ const handleToggleDislike = async () => {
 };
 
 
+
+  if (variant === "postcard") {
+    return (
+      <button
+        type="button"
+        onClick={handleToggleDislike}
+        aria-pressed={!!disliked}
+        aria-label={disliked ? "Remove dislike" : "Dislike"}
+        className={`pc-action ${disliked ? "disliked" : ""} ${loading ? "is-busy" : ""}`}
+      >
+        {disliked ? <FaThumbsDown /> : <ThumbDownOutline />}
+        <span className="pc-action-count">{formatCount(dislikesCount)}</span>
+      </button>
+    );
+  }
 
   return (
     <div

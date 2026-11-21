@@ -1,398 +1,281 @@
 import { useEffect, useCallback, useRef, useContext } from "react";
 import { CallContext } from "../context/CallContext";
+import { startRingtone, stopRingtone, primeAudioOnGesture } from "../utils/ringtone";
+import { prefetchIceServers } from "../utils/iceServers";
+import { postToServiceWorker } from "../utils/push";
+
+const REJECT_MESSAGES = {
+  offline: "They’re offline and can’t get call alerts right now",
+  busy: "They’re on another call",
+  declined: "Call declined",
+  timeout: "No answer",
+  unavailable: "This person can’t be reached",
+  rate_limited: "Too many calls — wait a minute and try again",
+  invalid: "Couldn’t place this call",
+};
+const CLIENT_RING_TIMEOUT_MS = 50_000; // server times out at 40s; this is a safety net
+const DISCONNECT_GRACE_MS = 8_000;
+const FAILED_GRACE_MS = 12_000;
 
 /**
- * useCallManager — fixed signaling layer.
- *
- * Key fixes vs original:
- * 1. callAcceptedHandledRef lock is correct and unchanged — kept as-is.
- * 2. webrtcIceCandidate handler passes `data.candidate` not `data` to handleIceCandidate.
- * 3. webrtcOffer / webrtcAnswer relay: server sends `{ callId, from, sdp }` —
- *    we extract `.sdp` before passing to useWebRTC (which expects the raw SDP string).
- * 4. Added detailed per-event logging for every signaling message.
- * 5. Ringtone is stopped before initialize() to free audio resources.
- * 6. rejectCall timeout is cleared on accept to prevent spurious auto-reject.
- * 7. endCall emits before cleanup so the server records the correct endedBy.
+ * useCallManager — the call signalling layer. The server owns the call
+ * lifecycle; this hook mirrors it into CallContext and drives useWebRTC.
  */
-const useCallManager = ({ socket, user, webrtcManager, onCallStateChange }) => {
-  const callContext = useContext(CallContext);
+const useCallManager = ({ socket, user, webrtcManager }) => {
+  const ctx = useContext(CallContext);
+  const ctxRef = useRef(ctx);
+  const rtcRef = useRef(webrtcManager);
+  const socketRef = useRef(socket);
+  const userRef = useRef(user);
+  const timersRef = useRef({});
+  ctxRef.current = ctx;
+  rtcRef.current = webrtcManager;
+  socketRef.current = socket;
+  userRef.current = user;
 
-  const ringtoneSoundRef         = useRef(null);
-  const callRejectionTimeoutRef  = useRef(null);
-  const connectionTimeoutRef     = useRef(null);
-  const callContextRef           = useRef(callContext);
-  const webrtcManagerRef         = useRef(webrtcManager);
-  const rejectCallRef            = useRef(null);
-  const endCallRef               = useRef(null);
-  const callAcceptedHandledRef   = useRef(false);
+  const call = () => ctxRef.current?.currentCallRef?.current;
+  const isCurrent = (callId) => call()?.callId === callId;
+  const clearTimer = (name) => { clearTimeout(timersRef.current[name]); delete timersRef.current[name]; };
+  const clearAllTimers = () => Object.keys(timersRef.current).forEach(clearTimer);
 
-  // Lazy-init ringtone so we don't fail on SSR or test environments
-  const getRingtone = useCallback(() => {
-    if (!ringtoneSoundRef.current) {
-      try {
-        ringtoneSoundRef.current = new Audio("/audio/ringtone.mp3");
-        ringtoneSoundRef.current.loop = true;
-      } catch (e) {
-        console.warn("📞 useCallManager: Could not create ringtone:", e.message);
-      }
+  useEffect(() => { primeAudioOnGesture(); }, []);
+  useEffect(() => { if (user?._id) prefetchIceServers(); }, [user?._id]);
+
+  /** Tear down media and reset state, optionally keeping a status line visible. */
+  const finish = useCallback((message, { failed = false } = {}) => {
+    stopRingtone();
+    clearAllTimers();
+    rtcRef.current?.cleanup();
+    const c = ctxRef.current;
+    if (!c) return;
+    if (message) {
+      c.setCallStatusMessage(message);
+      if (failed) c.setError(message);
+      else c.rejectCall("ended");
+      timersRef.current.clear = setTimeout(() => c.clearCall(), 2500);
+    } else {
+      c.endCall();
+      c.setCallStatusMessage(null);
     }
-    return ringtoneSoundRef.current;
   }, []);
 
-  useEffect(() => { callContextRef.current = callContext; }, [callContext]);
-  useEffect(() => { webrtcManagerRef.current = webrtcManager; }, [webrtcManager]);
+  // ─── Outgoing ────────────────────────────────────────────────────────────────
+  const initiateCall = useCallback((receiverId, receiverName, callType = "video", receiverImage = null) => {
+    const s = socketRef.current;
+    const c = ctxRef.current;
+    if (!s?.connected || !userRef.current) {
+      c?.setCallError("You’re offline — reconnecting…");
+      setTimeout(() => c?.setCallError(null), 3000);
+      return null;
+    }
+    clearTimer("clear");
+    const callId = c.initiateCall(receiverId, receiverName, callType, receiverImage);
+    if (!callId) return null;
 
-  // ─── initiateCall ─────────────────────────────────────────────────────────────
-  const initiateCall = useCallback(
-    (receiverId, receiverName, callType = "video", receiverImage = null) => {
-      if (!socket || !user || !callContext) {
-        console.warn("📞 useCallManager: initiateCall — system not ready (socket/user/context missing)");
-        return;
+    // Ask for mic/camera now (we're inside the click), in parallel with ringing.
+    rtcRef.current.prepareMedia(callType).catch(() => {
+      if (isCurrent(callId)) {
+        s.emit("callEnded", { callId });
+        finish("Microphone permission is needed to call", { failed: true });
       }
+    });
 
-      console.log("📞 useCallManager: initiateCall →", { receiverId, receiverName, callType });
-      callAcceptedHandledRef.current = false;
-
-      const callId = callContext.initiateCall(receiverId, receiverName, callType, receiverImage);
-      if (!callId) {
-        console.error("📞 useCallManager: initiateCall failed — another call may be active");
-        return;
+    s.emit("callInitiated", { callId, receiverId, callType, timestamp: new Date().toISOString() });
+    timersRef.current.ring = setTimeout(() => {
+      if (isCurrent(callId) && call().status !== ctxRef.current.CALL_STATES.CONNECTED) {
+        s.emit("callEnded", { callId });
+        finish(REJECT_MESSAGES.timeout);
       }
+    }, CLIENT_RING_TIMEOUT_MS);
+    return callId;
+  }, [finish]);
 
-      console.log("📞 useCallManager: Emitting callInitiated →", callId);
-      socket.emit("callInitiated", {
-        callId,
-        initiatorId: user._id,
-        receiverId,
-        callType,
-        timestamp: new Date().toISOString(),
-      });
-
-      // Auto-timeout after 30 s
-      callRejectionTimeoutRef.current = setTimeout(() => {
-        console.log("📞 useCallManager: Call timed out — no answer");
-        callContext.setError("Call not answered");
-        callContext.setCallStatusMessage("⏱️ No response — call timed out");
-      }, 30_000);
-
-      onCallStateChange?.("initiating");
-    },
-    [socket, user, callContext, onCallStateChange]
-  );
-
-  // ─── acceptCall ──────────────────────────────────────────────────────────────
+  // ─── Incoming: accept / reject ──────────────────────────────────────────────
   const acceptCall = useCallback(async () => {
-    if (!socket || !user || !callContext) {
-      console.warn("📞 useCallManager: acceptCall — system not ready");
-      return;
-    }
-    if (!callContext.currentCall) {
-      console.error("📞 useCallManager: acceptCall — no incoming call");
-      return;
-    }
+    const c = call();
+    const s = socketRef.current;
+    if (!c || c.direction !== "incoming" || !s) return;
+    const { callId, type } = c;
 
-    console.log("📞 useCallManager: acceptCall →", callContext.currentCall.callId);
+    stopRingtone();
+    clearTimer("ring");
+    postToServiceWorker({ type: "CLEAR_CALL_NOTIFICATION", callId });
+    ctxRef.current.acceptCall();
+    ctxRef.current.setCallStatusMessage("Connecting…");
 
-    // Stop ringtone & clear auto-reject timeout
-    try { getRingtone()?.pause(); } catch (_) {}
-    clearTimeout(callRejectionTimeoutRef.current);
-
-    // Update context state → CONNECTING
-    callContext.acceptCall();
-
-    // Emit to server (server will join both sockets into the signal room)
-    socket.emit("callAccepted", {
-      callId:     callContext.currentCall.callId,
-      acceptorId: user._id,
-      timestamp:  new Date().toISOString(),
-    });
-    console.log("📞 useCallManager: callAccepted emitted");
-
-    // Initialize WebRTC on the RECEIVER side (callee, not initiator)
-    const wrtc = webrtcManagerRef.current;
-    if (wrtc) {
-      try {
-        console.log("📞 useCallManager: Initializing WebRTC (callee side)");
-        await wrtc.initialize();
-        console.log("📞 useCallManager: WebRTC initialized (callee)");
-      } catch (err) {
-        console.error("📞 useCallManager: WebRTC init failed (callee):", err.message);
-        callContext.setError("Failed to initialize media — check permissions");
+    // Tell the server first (the caller starts its offer immediately); the
+    // offer is buffered by useWebRTC if it lands before our media is ready.
+    s.emit("callAccepted", { callId, timestamp: new Date().toISOString() });
+    try {
+      await rtcRef.current.prepareMedia(type);
+      if (!isCurrent(callId)) return;
+      await rtcRef.current.start({ callId, asInitiator: false });
+    } catch {
+      if (isCurrent(callId)) {
+        s.emit("callEnded", { callId });
+        finish("Microphone permission is needed to answer", { failed: true });
       }
-    } else {
-      console.warn("📞 useCallManager: webrtcManager not available at acceptCall time");
     }
+  }, [finish]);
 
-    onCallStateChange?.("accepted");
-  }, [callContext, socket, user, getRingtone, onCallStateChange]);
+  const rejectCall = useCallback((reason = "declined") => {
+    const c = call();
+    if (!c) return;
+    socketRef.current?.emit("callRejected", { callId: c.callId, reason });
+    postToServiceWorker({ type: "CLEAR_CALL_NOTIFICATION", callId: c.callId });
+    stopRingtone();
+    clearAllTimers();
+    ctxRef.current.clearCall();
+    ctxRef.current.setCallStatusMessage(null);
+  }, []);
 
-  // ─── rejectCall ──────────────────────────────────────────────────────────────
-  const rejectCall = useCallback(
-    (reason = "declined") => {
-      if (!socket || !user || !callContext) return;
-      if (!callContext.currentCall) {
-        console.error("📞 useCallManager: rejectCall — no call to reject");
-        return;
-      }
-
-      console.log("📞 useCallManager: rejectCall →", reason, callContext.currentCall.callId);
-      callAcceptedHandledRef.current = false;
-      try { getRingtone()?.pause(); } catch (_) {}
-      clearTimeout(callRejectionTimeoutRef.current);
-
-      socket.emit("callRejected", {
-        callId:    callContext.currentCall.callId,
-        rejecterId: user._id,
-        reason,
-        timestamp: new Date().toISOString(),
-      });
-
-      callContext.rejectCall(reason);
-      setTimeout(() => callContext.clearCall(), 2000);
-      onCallStateChange?.("rejected");
-    },
-    [callContext, socket, user, getRingtone, onCallStateChange]
-  );
-
-  // ─── endCall ─────────────────────────────────────────────────────────────────
   const endCall = useCallback(() => {
-    if (!socket || !user || !callContext) return;
-    if (!callContext.currentCall) {
-      console.error("📞 useCallManager: endCall — no active call");
-      return;
+    const c = call();
+    if (!c) return;
+    socketRef.current?.emit("callEnded", { callId: c.callId, timestamp: new Date().toISOString() });
+    finish(null);
+  }, [finish]);
+
+  // ─── Connection health → UI ─────────────────────────────────────────────────
+  const onConnectionState = useCallback((state) => {
+    const c = call();
+    if (!c) return;
+    if (state === "connected") {
+      clearTimer("disconnected");
+      clearTimer("failed");
+      ctxRef.current.setCallConnected();
+    } else if (state === "disconnected") {
+      ctxRef.current.setCallStatusMessage("Reconnecting…");
+      timersRef.current.disconnected = setTimeout(() => rtcRef.current?.restartIce(), DISCONNECT_GRACE_MS / 2);
+    } else if (state === "failed") {
+      ctxRef.current.setCallStatusMessage("Reconnecting…");
+      rtcRef.current?.restartIce();
+      timersRef.current.failed = setTimeout(() => {
+        if (!isCurrent(c.callId)) return;
+        socketRef.current?.emit("callEnded", { callId: c.callId });
+        finish("Connection lost", { failed: true });
+      }, FAILED_GRACE_MS);
     }
+  }, [finish]);
 
-    const { callId, duration = 0 } = callContext.currentCall;
-    console.log("📞 useCallManager: endCall →", callId, "duration:", duration);
-    callAcceptedHandledRef.current = false;
-
-    // Emit BEFORE cleanup so the server records the correct endedBy
-    socket.emit("callEnded", {
-      callId,
-      endedBy:   user._id,
-      duration,
-      timestamp: new Date().toISOString(),
-    });
-    console.log("📞 useCallManager: callEnded emitted");
-
-    // Clean up WebRTC
-    webrtcManagerRef.current?.cleanup();
-
-    callContext.endCall();
-    setTimeout(() => callContext.clearCall(), 2000);
-    clearTimeout(callRejectionTimeoutRef.current);
-    clearTimeout(connectionTimeoutRef.current);
-
-    onCallStateChange?.("ended");
-  }, [callContext, socket, user, onCallStateChange]);
-
-  useEffect(() => { rejectCallRef.current = rejectCall; }, [rejectCall]);
-  useEffect(() => { endCallRef.current    = endCall;    }, [endCall]);
-
-  // ─── Join user room ───────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!socket || !user) return;
-    socket.emit("join", {
-      userId:    user._id,
-      userName:  user.name,
-      userImage: user.profilePicUrl,
-    });
-    console.log("📞 useCallManager: Joined with user", user._id);
-  }, [socket, user]);
-
-  // ─── Socket event handlers ────────────────────────────────────────────────────
+  // ─── Socket events ──────────────────────────────────────────────────────────
   useEffect(() => {
     if (!socket) return;
+    const S = () => ctxRef.current.CALL_STATES;
 
-    console.log("📞 useCallManager: Registering socket listeners, socket.id:", socket.id);
-
-    // ── incomingCall ──
-    const handleIncomingCall = (callData) => {
-      console.log("📞 useCallManager: incomingCall received →", {
-        callId: callData.callId, callType: callData.callType,
-        initiatorName: callData.initiatorName,
+    const onIncoming = (data) => {
+      const c = ctxRef.current;
+      const existing = call();
+      if (existing?.callId === data.callId) return; // re-delivery after reconnect
+      if (c.hasActiveCall()) {
+        socket.emit("callRejected", { callId: data.callId, reason: "busy" });
+        return;
+      }
+      clearTimer("clear");
+      c.handleIncomingCall({
+        callId: data.callId,
+        type: data.callType,
+        initiatorId: data.initiatorId,
+        initiatorName: data.initiatorName,
+        initiatorImage: data.initiatorImage,
+        receiverId: userRef.current?._id,
+        expiresAt: data.expiresAt,
       });
-      callAcceptedHandledRef.current = false;
+      c.setCallStatusMessage(`Incoming ${data.callType} call`);
 
-      const ctx = callContextRef.current;
-      if (ctx.hasActiveCall()) {
-        console.warn("📞 useCallManager: Rejecting incomingCall — already in a call");
-        socket.emit("callRejected", {
-          callId: callData.callId, rejecterId: user._id, reason: "busy",
-        });
+      if (sessionStorage.getItem("autoAcceptCall") === data.callId) {
+        sessionStorage.removeItem("autoAcceptCall");
+        setTimeout(() => acceptCall(), 0); // answered from the notification
         return;
       }
+      startRingtone("incoming");
+      const msLeft = data.expiresAt ? Date.parse(data.expiresAt) - Date.now() : 40_000;
+      timersRef.current.ring = setTimeout(() => {
+        if (isCurrent(data.callId) && call().status === S().RINGING) rejectCall("missed");
+      }, Math.max(msLeft, 1000) + 2000);
+    };
 
-      ctx.handleIncomingCall({ ...callData, type: callData.callType, receiverId: user._id });
-      ctx.setCallStatusMessage(`📞 Incoming ${callData.callType || "audio"} call from ${callData.initiatorName || "someone"}`);
+    const onRinging = ({ callId, receiverOnline }) => {
+      if (!isCurrent(callId)) return;
+      ctxRef.current.setCallRinging();
+      ctxRef.current.setCallStatusMessage(receiverOnline ? "Ringing…" : "Ringing their devices…");
+      startRingtone("outgoing");
+    };
 
-      // Play ringtone
+    const onAccepted = async ({ callId }) => {
+      const c = call();
+      if (!c || c.callId !== callId || c.direction !== "outgoing") return;
+      stopRingtone();
+      clearTimer("ring");
+      ctxRef.current.setCallConnecting();
+      ctxRef.current.setCallStatusMessage("Connecting…");
       try {
-        const ringtone = getRingtone();
-        if (ringtone) {
-          ringtone.currentTime = 0;
-          ringtone.play().catch(err =>
-            console.log("📞 useCallManager: Ringtone play failed:", err.message)
-          );
-        }
-      } catch (e) {
-        console.log("📞 useCallManager: Ringtone error:", e.message);
-      }
-
-      // Auto-reject after 30 s
-      callRejectionTimeoutRef.current = setTimeout(() => {
-        console.log("📞 useCallManager: Auto-rejecting — no answer");
-        rejectCallRef.current?.("missed");
-      }, 30_000);
-    };
-
-    // ── callAcceptedAck — fires on the INITIATOR when receiver accepts ──
-    const handleCallAcceptedAck = async (data) => {
-      console.log("📞 useCallManager: callAcceptedAck received →", data);
-
-      if (callAcceptedHandledRef.current) {
-        console.log("📞 useCallManager: Duplicate callAcceptedAck — ignoring");
-        return;
-      }
-      callAcceptedHandledRef.current = true;
-
-      const ctx = callContextRef.current;
-      if (!ctx?.currentCall) {
-        console.log("📞 useCallManager: No active call at callAcceptedAck — ignoring");
-        return;
-      }
-
-      clearTimeout(callRejectionTimeoutRef.current);
-      ctx.setCallConnecting();
-      ctx.setCallStatusMessage("🔗 Connecting...");
-
-      // Small delay to ensure the server has joined both sockets into the call room
-      await new Promise((r) => setTimeout(r, 200));
-
-      const wrtc = webrtcManagerRef.current;
-      if (wrtc) {
-        console.log("📞 useCallManager: Initializing WebRTC (initiator side)");
-        try {
-          await wrtc.initialize();
-          console.log("📞 useCallManager: WebRTC initialized (initiator)");
-        } catch (err) {
-          console.error("📞 useCallManager: WebRTC init failed (initiator):", err.message);
-          ctx.setError("Failed to establish connection");
-          endCallRef.current?.();
-        }
-      } else {
-        console.warn("📞 useCallManager: webrtcManager not available at callAcceptedAck");
-      }
-
-      onCallStateChange?.("accepted");
-    };
-
-    // ── callRejectedAck ──
-    const handleCallRejectedAck = (data) => {
-      console.log("📞 useCallManager: callRejectedAck →", data.reason);
-      clearTimeout(callRejectionTimeoutRef.current);
-
-      const ctx = callContextRef.current;
-      const msgMap = {
-        offline:  "📴 User is offline",
-        busy:     "⏳ User is busy",
-        declined: "❌ Call declined",
-        timeout:  "⏱️ No response",
-      };
-      ctx.setCallStatusMessage(msgMap[data.reason] || "Call ended");
-      ctx.rejectCall(data.reason);
-      setTimeout(() => ctx.clearCall(), 2000);
-      onCallStateChange?.("rejected");
-    };
-
-    // ── callEndedAck ──
-    const handleCallEndedAck = (data) => {
-      console.log("📞 useCallManager: callEndedAck →", data);
-      webrtcManagerRef.current?.cleanup();
-      const ctx = callContextRef.current;
-      ctx.endCall();
-      ctx.setCallStatusMessage("Call ended");
-      setTimeout(() => ctx.clearCall(), 2000);
-      onCallStateChange?.("ended");
-    };
-
-    // ── webrtcOffer — fires on RECEIVER (callee) ──
-    // ✅ FIX: Server sends { callId, from, sdp } — extract .sdp before passing
-    const handleWebrtcOffer = async (data) => {
-      console.log("📞 useCallManager: webrtcOffer received — callId:", data.callId, "sdp length:", data.sdp?.length);
-      const wrtc = webrtcManagerRef.current;
-      if (wrtc?.handleOffer) {
-        try {
-          // ✅ Pass data.sdp (the raw SDP string), not data (the whole object)
-          await wrtc.handleOffer(data.sdp);
-          console.log("📞 useCallManager: webrtcOffer handled");
-        } catch (err) {
-          if (err.name === "InvalidStateError") {
-            console.warn("📞 useCallManager: Duplicate offer ignored:", err.message);
-            return;
-          }
-          console.error("📞 useCallManager: webrtcOffer error:", err.message);
-          callContextRef.current?.setError("Connection error — please try again");
-          endCallRef.current?.();
-        }
-      } else {
-        console.warn("📞 useCallManager: webrtcManager.handleOffer not available at offer time");
-      }
-    };
-
-    // ── webrtcAnswer — fires on INITIATOR ──
-    const handleWebrtcAnswer = async (data) => {
-      console.log("📞 useCallManager: webrtcAnswer received — callId:", data.callId, "sdp length:", data.sdp?.length);
-      const wrtc = webrtcManagerRef.current;
-      if (wrtc?.handleAnswer) {
-        try {
-          // ✅ Pass data.sdp, not data
-          await wrtc.handleAnswer(data.sdp);
-          console.log("📞 useCallManager: webrtcAnswer handled");
-        } catch (err) {
-          console.warn("📞 useCallManager: webrtcAnswer error (likely duplicate):", err.message);
+        await rtcRef.current.prepareMedia(c.type);
+        if (!isCurrent(callId)) return;
+        await rtcRef.current.start({ callId, asInitiator: true });
+      } catch {
+        if (isCurrent(callId)) {
+          socket.emit("callEnded", { callId });
+          finish("Couldn’t start the call", { failed: true });
         }
       }
     };
 
-    // ── webrtcIceCandidate ──
-    const handleWebrtcIceCandidate = (data) => {
-      console.log("📞 useCallManager: webrtcIceCandidate received — callId:", data.callId);
-      const wrtc = webrtcManagerRef.current;
-      if (wrtc?.handleIceCandidate) {
-        // ✅ data.candidate is the candidate object, not data itself
-        wrtc.handleIceCandidate(data.candidate);
-      }
+    const onRejected = ({ callId, reason }) => {
+      if (!isCurrent(callId)) return;
+      finish(REJECT_MESSAGES[reason] || "Call ended");
     };
 
-    socket.on("incomingCall",         handleIncomingCall);
-    socket.on("callAcceptedAck",      handleCallAcceptedAck);
-    socket.on("callRejectedAck",      handleCallRejectedAck);
-    socket.on("callEndedAck",         handleCallEndedAck);
-    socket.on("webrtcOffer",          handleWebrtcOffer);
-    socket.on("webrtcAnswer",         handleWebrtcAnswer);
-    socket.on("webrtcIceCandidate",   handleWebrtcIceCandidate);
-    console.log("📞 useCallManager: All socket listeners registered");
-
-    return () => {
-      socket.off("incomingCall",       handleIncomingCall);
-      socket.off("callAcceptedAck",    handleCallAcceptedAck);
-      socket.off("callRejectedAck",    handleCallRejectedAck);
-      socket.off("callEndedAck",       handleCallEndedAck);
-      socket.off("webrtcOffer",        handleWebrtcOffer);
-      socket.off("webrtcAnswer",       handleWebrtcAnswer);
-      socket.off("webrtcIceCandidate", handleWebrtcIceCandidate);
-      console.log("📞 useCallManager: Socket listeners removed");
+    const onCancelled = ({ callId, reason }) => {
+      const c = call();
+      if (!c || c.callId !== callId) return;
+      stopRingtone();
+      clearAllTimers();
+      rtcRef.current?.cleanup();
+      ctxRef.current.clearCall();
+      ctxRef.current.setCallStatusMessage(
+        reason === "answered_elsewhere" ? null : `Missed call from ${c.initiatorName || "someone"}`
+      );
+      if (reason !== "answered_elsewhere") setTimeout(() => ctxRef.current.setCallStatusMessage(null), 4000);
     };
-  }, [socket, user, getRingtone, onCallStateChange]);
 
-  return {
-    initiateCall,
-    acceptCall,
-    answerCall: acceptCall,
-    rejectCall,
-    endCall,
-  };
+    const onEnded = ({ callId, reason }) => {
+      if (!isCurrent(callId)) return;
+      finish(reason === "disconnected" ? "Call dropped — they lost connection" : "Call ended");
+    };
+
+    const onOffer = ({ callId, sdp }) => { if (isCurrent(callId)) rtcRef.current?.handleOffer(sdp); };
+    const onAnswer = ({ callId, sdp }) => { if (isCurrent(callId)) rtcRef.current?.handleAnswer(sdp); };
+    const onIce = ({ callId, candidate }) => { if (isCurrent(callId)) rtcRef.current?.handleIceCandidate(candidate); };
+    const onResumed = ({ callId }) => { if (isCurrent(callId)) rtcRef.current?.restartIce(); };
+
+    const handlers = {
+      incomingCall: onIncoming,
+      callRinging: onRinging,
+      callAcceptedAck: onAccepted,
+      callRejectedAck: onRejected,
+      callCancelled: onCancelled,
+      callEndedAck: onEnded,
+      callResumed: onResumed,
+      webrtcOffer: onOffer,
+      webrtcAnswer: onAnswer,
+      webrtcIceCandidate: onIce,
+    };
+    Object.entries(handlers).forEach(([e, h]) => socket.on(e, h));
+    return () => Object.entries(handlers).forEach(([e, h]) => socket.off(e, h));
+  }, [socket, acceptCall, rejectCall, finish]);
+
+  // Hang up cleanly if the tab is closed mid-call.
+  useEffect(() => {
+    const onUnload = () => {
+      const c = call();
+      if (c) socketRef.current?.emit("callEnded", { callId: c.callId });
+    };
+    window.addEventListener("pagehide", onUnload);
+    return () => window.removeEventListener("pagehide", onUnload);
+  }, []);
+
+  return { initiateCall, acceptCall, answerCall: acceptCall, rejectCall, endCall, onConnectionState };
 };
 
 export default useCallManager;

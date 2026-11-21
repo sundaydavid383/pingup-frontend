@@ -1,346 +1,197 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bell, BellOff } from 'lucide-react';
-import axiosBase from '../../utils/axiosBase';
-import { usePushNotifications } from '../../hooks/usePushNotifications';
+import React, { useState, useEffect, useCallback } from "react";
+import { setSoundsEnabled } from "../../utils/sounds";
+import { BellRing, Send, Smartphone } from "lucide-react";
+import axiosBase from "../../utils/axiosBase";
+import { usePushNotifications } from "../../hooks/usePushNotifications";
+import { browserName, isIOSNotInstalled } from "../../utils/push";
+import { Section, Row, Toggle, Field, Notice, useAutoSave, useSettingsData } from "./shared";
 
-const NOTIFICATION_ITEMS = [
-  { id: 'pushNotifications', label: 'Push Notifications', desc: 'Receive push notifications on your device' },
-  { id: 'messageAlerts',     label: 'Message Alerts',     desc: 'Get notified when you receive messages' },
-  { id: 'commentAlerts',     label: 'Comment Alerts',     desc: 'Get notified when someone comments on your posts' },
-  { id: 'emailNotifications',label: 'Email Notifications',desc: 'Receive email notifications for important events' },
-  { id: 'muteAll',           label: 'Mute All',           desc: 'Silence all notifications temporarily' },
+const CATEGORIES = [
+  { key: "messages", label: "Messages", desc: "New chat messages" },
+  { key: "calls", label: "Calls", desc: "Incoming and missed calls ring on this device" },
+  { key: "comments", label: "Comments & mentions", desc: "Replies to your posts" },
+  { key: "follows", label: "Followers & connections", desc: "New followers and connection requests" },
 ];
 
-const Toggle = ({ on, onToggle, disabled }) => (
-  <button
-    onClick={onToggle}
-    disabled={disabled}
-    className={`relative w-12 h-7 rounded-full transition-all ${on ? 'custom-gradient' : 'bg-gray-300'}`}
-  >
-    <div
-      className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full transition-transform ${
-        on ? 'translate-x-5' : 'translate-x-0'
-      }`}
-    />
-  </button>
-);
+const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const announce = () => window.dispatchEvent(new Event("notificationSettingsChanged"));
 
-const Saved = () => <span className="text-green-500 text-sm">Saved!</span>;
+function DeviceCard({ accountPushOn }) {
+  const { isSupported, permission, isSubscribed, endpoint, requestPermissionAndSubscribe, unsubscribe } = usePushNotifications();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const [registered, setRegistered] = useState(null);
 
-const NotificationSettings = ({ isEmbedded = false }) => {
-  const navigate = useNavigate();
-  const { isSupported, permission, isSubscribed, requestPermissionAndSubscribe, unsubscribe } =
-    usePushNotifications();
+  useEffect(() => {
+    if (!endpoint) { setRegistered(false); return; }
+    axiosBase.get("/api/notifications/status", { params: { endpoint } })
+      .then((r) => setRegistered(!!r.data.thisDeviceRegistered))
+      .catch(() => setRegistered(null));
+  }, [endpoint]);
 
-  const [notifications, setNotifications] = useState({
-    pushNotifications: true,
-    messageAlerts: true,
-    commentAlerts: true,
-    emailNotifications: false,
-    muteAll: false,
+  let state = { tone: "ok", label: "Receiving alerts", text: "Messages and calls will reach this device even when SpringsCircle is closed." };
+  if (!isSupported) state = isIOSNotInstalled()
+    ? { tone: "warn", label: "Install required", text: "On iPhone, add SpringsCircle to your Home Screen (Share → Add to Home Screen) to get alerts." }
+    : { tone: "dim", label: "Not supported", text: "This browser can’t receive push alerts. Try Chrome, Edge, Firefox or Safari 16.4+." };
+  else if (permission === "denied") state = { tone: "bad", label: "Blocked by browser", text: `Notifications are blocked for this site in ${browserName()[0].toUpperCase() + browserName().slice(1)}. Open the site permissions (icon left of the address bar) and allow Notifications.` };
+  else if (permission !== "granted" || !isSubscribed) state = { tone: "warn", label: "Off on this device", text: "Turn on alerts to get messages and calls when the app is closed." };
+  else if (!accountPushOn) state = { tone: "warn", label: "Paused in your account", text: "This device is ready, but push alerts are switched off below." };
+  else if (registered === false) state = { tone: "warn", label: "Reconnecting", text: "This device lost its registration — turning alerts on again fixes it." };
+
+  const run = async (fn) => { setBusy(true); setMsg(null); try { await fn(); } finally { setBusy(false); announce(); } };
+
+  const enable = () => run(async () => {
+    const r = await requestPermissionAndSubscribe();
+    if (!r.success) setMsg({ tone: "error", text: r.reason === "blocked" ? "Your browser blocked the request." : "Couldn’t turn on alerts on this device." });
+    else setRegistered(true);
+  });
+  const disable = () => run(async () => { await unsubscribe(); setRegistered(false); });
+  const test = () => run(async () => {
+    const { data } = await axiosBase.post("/api/notifications/test");
+    setMsg(data.success
+      ? { tone: "ok", text: `Test sent to ${data.delivered} device${data.delivered === 1 ? "" : "s"}. If this tab is focused, switch away to see it.` }
+      : { tone: "error", text: "No registered devices received it." });
   });
 
-  // DND state
-  const [dndEnabled, setDndEnabled] = useState(false);
-  const [dndFrom, setDndFrom] = useState("");
-  const [dndUntil, setDndUntil] = useState("");
-
-  const [loading, setLoading] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [dndSaved, setDndSaved] = useState(false);
-  const [initialized, setInitialized] = useState(false);
-  const [pushLoading, setPushLoading] = useState(false);
-  const isMounted = useRef(false);
-
-  // Load settings from backend on mount
-  useEffect(() => {
-    const fetchSettings = async () => {
-      try {
-        const token = localStorage.getItem('token');
-
-        // Fetch notification toggles
-        const res = await axiosBase.get('/api/settings', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.data.success && res.data.settings) {
-          const { notificationSettings } = res.data.settings;
-          const push     = notificationSettings?.push     ?? true;
-          const mentions = notificationSettings?.mentions ?? true;
-          const phone    = notificationSettings?.phone    ?? true;
-          const email    = notificationSettings?.email    ?? false;
-          const allMuted = !push && !mentions && !phone && !email;
-
-          setNotifications({
-            pushNotifications:  push,
-            messageAlerts:      mentions,
-            commentAlerts:      phone,
-            emailNotifications: email,
-            muteAll:            allMuted,
-          });
-        }
-
-        // Fetch DND settings
-        const dndRes = await axiosBase.get('/api/notifications/settings/dnd', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (dndRes.data.success) {
-          setDndEnabled(dndRes.data.dndEnabled || false);
-          setDndFrom(dndRes.data.dndFrom || "22:00");
-          setDndUntil(dndRes.data.dndUntil || "08:00");
-        }
-      } catch (err) {
-        console.error('Failed to fetch notification settings:', err);
-      } finally {
-        setInitialized(true);
-      }
-    };
-    fetchSettings();
-  }, []);
-
-  // Save toggle settings
-  const saveSettings = useCallback(async () => {
-    setLoading(true);
-    setSaved(false);
-    try {
-      const token = localStorage.getItem('token');
-      await axiosBase.put(
-        '/api/settings/notifications',
-        {
-          push:     notifications.pushNotifications,
-          mentions: notifications.messageAlerts,
-          phone:    notifications.commentAlerts,
-          email:    notifications.emailNotifications,
-        },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch (err) {
-      console.error('Failed to save notification settings:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [notifications]);
-
-  // Auto-save 500ms after any toggle change
-  useEffect(() => {
-    if (!initialized) return;
-    if (!isMounted.current) { isMounted.current = true; return; }
-    const timer = setTimeout(() => saveSettings(), 500);
-    return () => clearTimeout(timer);
-  }, [notifications, saveSettings, initialized]);
-
-  // Save DND settings
-  const saveDnd = useCallback(async (enabled, from, until) => {
-    try {
-      const token = localStorage.getItem('token');
-      await axiosBase.put(
-        '/api/notifications/settings/dnd',
-        { dndEnabled: enabled, dndFrom: from, dndUntil: until },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      setDndSaved(true);
-      setTimeout(() => setDndSaved(false), 2000);
-    } catch (err) {
-      console.error('Failed to save DND settings:', err);
-    }
-  }, []);
-
-  const toggleNotification = (id) => {
-    if (id === 'muteAll') {
-      const next = !notifications.muteAll;
-      setNotifications({
-        pushNotifications:  !next,
-        messageAlerts:      !next,
-        commentAlerts:      !next,
-        emailNotifications: !next,
-        muteAll:            next,
-      });
-      return;
-    }
-    const nextState = { ...notifications, [id]: !notifications[id], muteAll: false };
-    if (
-      !nextState.pushNotifications &&
-      !nextState.messageAlerts &&
-      !nextState.commentAlerts &&
-      !nextState.emailNotifications
-    ) {
-      nextState.muteAll = true;
-    }
-    setNotifications(nextState);
-  };
-
-  // Handle push permission button
-  const handlePushToggle = async () => {
-    setPushLoading(true);
-    try {
-      if (isSubscribed) {
-        await unsubscribe();
-      } else {
-        const result = await requestPermissionAndSubscribe();
-        if (!result.success && result.reason === "denied") {
-          alert("Notification permission was denied. Please enable it in your browser settings.");
-        }
-      }
-    } finally {
-      setPushLoading(false);
-    }
-  };
-
-  const pushButtonLabel = () => {
-    if (pushLoading) return "Please wait...";
-    if (!isSupported) return "Not supported in this browser";
-    if (permission === "denied") return "Blocked by browser — enable in settings";
-    if (isSubscribed) return "Disable Push Notifications";
-    return "Enable Push Notifications";
-  };
-
-  const content = (
-    <>
-      {/* ── Toggle list ── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 28 }}
-        className={isEmbedded ? "sr-stagger" : ""}>
-        {NOTIFICATION_ITEMS.map((item) => (
-          <div key={item.id} className={isEmbedded ? "sr-card" : "bg-white rounded-xl p-4 shadow-sm mb-2"}>
-            <div className={isEmbedded ? "sr-card-row" : "flex items-center justify-between"}>
-              <div className={isEmbedded ? "sr-card-text" : "flex flex-col"}>
-                <span className={isEmbedded ? "sr-card-label" : "font-medium text-gray-800"}>
-                  {item.label}
-                </span>
-                <span className={isEmbedded ? "sr-card-desc" : "text-sm text-gray-500"}>
-                  {item.desc}
-                </span>
-              </div>
-              <Toggle
-                on={notifications[item.id]}
-                onToggle={() => toggleNotification(item.id)}
-                disabled={loading}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ── Push notification permission button ── */}
-      {isSupported && (
-        <div className={isEmbedded ? "sr-card mb-6" : "bg-white rounded-xl p-4 shadow-sm mb-6"}>
-          <p className={isEmbedded ? "sr-section-heading" : "font-semibold text-gray-800 mb-2"}>
-            Browser Push Notifications
-          </p>
-          <p className="text-sm text-gray-500 mb-3">
-            {isSubscribed
-              ? "You are currently receiving push notifications on this device."
-              : "Allow this app to send you push notifications even when the tab is closed."}
-          </p>
-          <button
-            onClick={handlePushToggle}
-            disabled={pushLoading || permission === "denied" || !isSupported}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition
-              ${isSubscribed
-                ? "bg-red-50 text-red-600 hover:bg-red-100"
-                : "bg-blue-50 text-blue-600 hover:bg-blue-100"}
-              disabled:opacity-50 disabled:cursor-not-allowed`}
-          >
-            {isSubscribed ? <BellOff size={16} /> : <Bell size={16} />}
-            {pushButtonLabel()}
-          </button>
-          {permission === "denied" && (
-            <p className="text-xs text-red-500 mt-2">
-              Notifications are blocked. Go to your browser settings → Site permissions → Notifications and allow this site.
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* ── Do Not Disturb ── */}
-      <p className={isEmbedded ? "sr-section-heading" : "font-semibold text-gray-800 mb-3"}>
-        Do Not Disturb
-        {dndSaved && <span className="text-green-500 text-sm ml-3">Saved!</span>}
-      </p>
-      <div className={isEmbedded ? "sr-card" : "bg-white rounded-xl p-4 shadow-sm"}>
-        {/* DND master toggle */}
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <p className="font-medium text-gray-800 text-sm">Enable Do Not Disturb</p>
-            <p className="text-xs text-gray-500">Silence notifications during set hours</p>
-          </div>
-          <Toggle
-            on={dndEnabled}
-            onToggle={() => {
-              const next = !dndEnabled;
-              setDndEnabled(next);
-              saveDnd(next, dndFrom, dndUntil);
-            }}
-            disabled={false}
-          />
-        </div>
-
-        {/* Time range — only shown when DND is enabled */}
-        {dndEnabled && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <label className={isEmbedded ? "sr-label" : "block text-sm text-gray-600 mb-1"}>
-                From
-              </label>
-              <input
-                type="time"
-                value={dndUntil}
-                placeholder="Not set"
-                onChange={(e) => setDndUntil(e.target.value)}
-                onBlur={() => saveDnd(dndEnabled, dndFrom, dndUntil)}
-                className={isEmbedded ? "sr-input" : "border rounded-lg px-3 py-2 text-sm w-full"}
-              />
-            </div>
-            <div>
-              <label className={isEmbedded ? "sr-label" : "block text-sm text-gray-600 mb-1"}>
-                Until
-              </label>
-              <input
-                type="time"
-                value={dndUntil}
-                onChange={(e) => setDndUntil(e.target.value)}
-                onBlur={() => saveDnd(dndEnabled, dndFrom, dndUntil)}
-                className={isEmbedded ? "sr-input" : "border rounded-lg px-3 py-2 text-sm w-full"}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </>
-  );
-
-  if (isEmbedded) {
-    return (
-      <div className="sr-page">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginBottom: 18, flexWrap: 'wrap', gap: 8 }}>
-          <p className="sr-section-heading" style={{ margin: 0 }}>Notifications</p>
-          {saved && <Saved />}
-        </div>
-        {content}
-      </div>
-    );
-  }
-
+  const ready = isSupported && permission === "granted" && isSubscribed;
   return (
-    <div className="max-w-2xl mx-auto p-4 md:p-6">
-      <div className="flex items-center gap-3 mb-8">
-        <button
-          onClick={() => navigate(-1)}
-          className="flex items-center justify-center w-10 h-10 rounded-lg hover:opacity-70 transition"
-          style={{ backgroundColor: 'var(--form-bg)' }}
-        >
-          <ArrowLeft className="w-5 h-5" style={{ color: 'white' }} />
-        </button>
-        <h1 className="text-3xl font-bold" style={{ color: 'var(--text-main)' }}>
-          Notifications
-        </h1>
-        {saved && <span className="text-green-500 text-sm ml-auto">Saved!</span>}
+    <div className="sc-card st-device">
+      <div className="st-device-head">
+        <span className="st-device-icon"><Smartphone size={18} /></span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="sc-row-label">This device</div>
+          <span className={`sc-badge sc-badge-${state.tone}`}><span className="sc-dot" /> {state.label}</span>
+        </div>
       </div>
-      {content}
+      <p className="sc-row-desc" style={{ margin: "12px 0 14px" }}>{state.text}</p>
+      <div className="st-actions">
+        {isSupported && permission !== "denied" && (!ready || registered === false) && (
+          <button className="sc-btn sc-btn-ember sc-btn-sm" onClick={enable} disabled={busy}><BellRing size={14} /> Turn on alerts</button>
+        )}
+        {ready && accountPushOn && <button className="sc-btn sc-btn-ghost sc-btn-sm" onClick={test} disabled={busy}><Send size={14} /> Send a test</button>}
+        {ready && <button className="sc-btn sc-btn-ghost sc-btn-sm" onClick={disable} disabled={busy}>Turn off on this device</button>}
+      </div>
+      {msg && <div style={{ marginTop: 12 }}><Notice tone={msg.tone}>{msg.text}</Notice></div>}
     </div>
   );
-};
+}
 
-export default NotificationSettings;
+export default function NotificationSettings() {
+  const { data, merge } = useSettingsData();
+  const ns = data?.settings?.notificationSettings || {};
+  const [prefs, setPrefs] = useState(() => ({
+    push: ns.push !== false,
+    email: ns.email !== false,
+    sound: ns.sound !== false,
+    messages: ns.messages !== false,
+    calls: ns.calls !== false,
+    comments: ns.comments !== false,
+    follows: ns.follows !== false,
+  }));
+
+  // Keep the device copy of "In-app sounds" in step with the account.
+  useEffect(() => { setSoundsEnabled(ns.sound !== false); }, [ns.sound]);
+
+  const save = useCallback(async (body) => {
+    await axiosBase.put("/api/settings/notifications", { ...body, timezone: tz() });
+    if (body.sound !== undefined) setSoundsEnabled(body.sound);
+    merge("notificationSettings", body);
+    announce();
+  }, [merge]);
+  const { status, queue } = useAutoSave(save);
+
+  const set = (key, value) => {
+    const prev = prefs[key];
+    setPrefs((p) => ({ ...p, [key]: value }));
+    queue({ [key]: value }, () => setPrefs((p) => ({ ...p, [key]: prev })));
+  };
+
+  // ── Quiet hours ──
+  const [dnd, setDnd] = useState({ enabled: !!ns.dndEnabled, from: ns.dndFrom || "22:00", until: ns.dndUntil || "07:00" });
+  const [dndActive, setDndActive] = useState(false);
+  const [dndStatus, setDndStatus] = useState("idle");
+
+  useEffect(() => {
+    axiosBase.get("/api/notifications/settings/dnd").then((r) => setDndActive(!!r.data.dndActive)).catch(() => {});
+  }, []);
+
+  const saveDnd = async (next) => {
+    const prev = dnd;
+    setDnd(next);
+    if (next.enabled && next.from === next.until) { setDndStatus("error"); return; }
+    setDndStatus("saving");
+    try {
+      const { data: r } = await axiosBase.put("/api/notifications/settings/dnd", {
+        dndEnabled: next.enabled, dndFrom: next.from, dndUntil: next.until, timezone: tz(),
+      });
+      setDndActive(!!r.dndActive);
+      merge("notificationSettings", { dndEnabled: next.enabled, dndFrom: next.from, dndUntil: next.until });
+      setDndStatus("saved");
+      setTimeout(() => setDndStatus("idle"), 1800);
+      announce();
+    } catch {
+      setDnd(prev);
+      setDndStatus("error");
+    }
+  };
+
+  const muted = !prefs.push;
+  return (
+    <>
+      <Section eyebrow="Alerts" title="How we reach you" desc="Choose what can interrupt you, and where." status={status}>
+        <DeviceCard accountPushOn={prefs.push} />
+
+        <div className="sc-card">
+          <Row label="Push alerts" desc="Master switch for every device you’ve signed in on">
+            <Toggle label="Push alerts" checked={prefs.push} onChange={(v) => set("push", v)} />
+          </Row>
+          <Row label="Email" desc="Only when you’re offline, at most once every 30 minutes per person">
+            <Toggle label="Email" checked={prefs.email} onChange={(v) => set("email", v)} />
+          </Row>
+          <Row label="In-app sounds" desc="Message and notification sounds while the app is open">
+            <Toggle label="In-app sounds" checked={prefs.sound} onChange={(v) => set("sound", v)} />
+          </Row>
+        </div>
+      </Section>
+
+      <Section eyebrow="Categories" title="What to alert me about" desc={muted ? "Push alerts are off — these apply to email and the in-app bell." : "Everything still shows in your notification list."}>
+        <div className="sc-card">
+          {CATEGORIES.map((c) => (
+            <Row key={c.key} label={c.label} desc={c.desc}>
+              <Toggle label={c.label} checked={prefs[c.key]} onChange={(v) => set(c.key, v)} />
+            </Row>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        eyebrow="Quiet hours"
+        title="Do Not Disturb"
+        desc="Alerts are saved silently during these hours and calls won’t ring your lock screen."
+        status={dndStatus}
+        action={dnd.enabled && dndActive ? <span className="sc-badge sc-badge-warn"><span className="sc-dot" /> On now</span> : null}
+      >
+        <div className="sc-card">
+          <Row label="Schedule quiet hours" desc={`Uses your local time (${tz()})`}>
+            <Toggle label="Schedule quiet hours" checked={dnd.enabled} onChange={(v) => saveDnd({ ...dnd, enabled: v })} />
+          </Row>
+          {dnd.enabled && (
+            <div className="st-grid-2" style={{ paddingTop: 14 }}>
+              <Field label="From" id="dnd-from">
+                <input id="dnd-from" type="time" className="sc-input" value={dnd.from}
+                  onChange={(e) => setDnd({ ...dnd, from: e.target.value })}
+                  onBlur={() => saveDnd(dnd)} />
+              </Field>
+              <Field label="Until" id="dnd-until">
+                <input id="dnd-until" type="time" className="sc-input" value={dnd.until}
+                  onChange={(e) => setDnd({ ...dnd, until: e.target.value })}
+                  onBlur={() => saveDnd(dnd)} />
+              </Field>
+            </div>
+          )}
+          {dndStatus === "error" && dnd.from === dnd.until && <Notice tone="error">Start and end times must be different.</Notice>}
+        </div>
+      </Section>
+    </>
+  );
+}

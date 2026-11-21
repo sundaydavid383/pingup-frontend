@@ -143,7 +143,7 @@
 .sm-close-btn:hover {
   background: rgba(var(--sm-primary-rgb), 0.1);
   border-color: rgba(var(--sm-primary-rgb), 0.25);
-  color: var(--primary, #3b5ccb);
+  color: var(--primary, #2f5bd8);
   transform: rotate(90deg);
 }
 
@@ -214,7 +214,7 @@
 .sm-copy-btn:hover {
   background: rgba(var(--sm-primary-rgb), 0.08);
   border-color: rgba(var(--sm-primary-rgb), 0.28);
-  color: var(--primary, #3b5ccb);
+  color: var(--primary, #2f5bd8);
   transform: translateY(-1px);
 }
 
@@ -356,7 +356,7 @@
 }
 
 .friend-card.selected .friend-name {
-  color: var(--primary, #3b5ccb);
+  color: var(--primary, #2f5bd8);
   font-weight: 600;
 }
 
@@ -452,7 +452,7 @@
 }
 
 .sm-selected-count.has-selection {
-  color: var(--primary, #3b5ccb);
+  color: var(--primary, #2f5bd8);
   font-weight: 600;
 }
 

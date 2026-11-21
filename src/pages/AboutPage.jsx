@@ -1,237 +1,131 @@
 import React, { useState } from 'react';
-import { Heart, Users, Zap, CheckCircle } from 'lucide-react';
+import { Compass, Sprout, HeartHandshake, BookOpen, Mic, MessageCircle, Target, UserPlus, Video, CircleDashed, BellRing } from 'lucide-react';
 import LandingNavbar from '../component/landing/LandingNavbar';
 import LandingFooter from '../component/landing/Footer';
 import AuthModal from '../component/landing/AuthModal';
+import ParallaxArt, { Reveal } from '../component/landing/ParallaxArt';
+import { GrowthScene } from '../component/landing/illustrations';
+import HeroPhones from '../component/landing/HeroPhones';
+import { BTN_PRIMARY, CARD, CONTAINER, DISPLAY_FONT, SECTION_Y } from '../component/landing/landingStyles';
+import { Eyebrow, SectionHeader } from '../component/landing/LandingUI';
+
+const PILLARS = [
+  { icon: BookOpen, title: 'Rooted in the Word', text: 'Scripture sits at the centre of the app — easy to find by voice, easy to read, easy to share.' },
+  { icon: HeartHandshake, title: 'Real connection', text: 'Friends who pray for you and talk to you, not just an audience that scrolls past.' },
+  { icon: Sprout, title: 'Follow-through', text: 'Faith grows in small daily steps. We help you take them, and help others notice when you do.' },
+];
+
+const BUILT = [
+  { icon: Mic, text: 'Hands-free voice Bible search (KJV) that reads verses aloud' },
+  { icon: BookOpen, text: 'The complete King James Bible reader with read-aloud' },
+  { icon: MessageCircle, text: 'A faith feed with photos, videos, YouTube and voice notes' },
+  { icon: CircleDashed, text: '24-hour stories with replies' },
+  { icon: Video, text: 'Real-time messages, voice notes, voice & video calls' },
+  { icon: Target, text: 'Personal growth goals with daily check-ins' },
+  { icon: UserPlus, text: '“People you may know” that explains every suggestion' },
+  { icon: BellRing, text: 'Installable app with message & call notifications' },
+];
 
 const AboutPage = () => {
   const [authMode, setAuthMode] = useState(null);
 
-  const handleAuthClick = (tab = 'login') => {
-    setAuthMode(tab);
-  };
-
-  const handleCloseAuth = () => {
-    setAuthMode(null);
-  };
-
   return (
-    <div className="bg-[var(--bg-main)] text-white min-h-screen">
-      {authMode && <AuthModal mode={authMode} onClose={handleCloseAuth} />}
-      <LandingNavbar onAuthClick={handleAuthClick} />
+    <div className="bg-[var(--bg-main)] text-white min-h-screen overflow-x-clip">
+      {authMode && <AuthModal mode={authMode} onClose={() => setAuthMode(null)} />}
+      <LandingNavbar onAuthClick={(tab = 'login') => setAuthMode(tab)} />
 
-      {/* Hero Section */}
-      <section className="relative pt-24 pb-16 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-blue-900/20 via-transparent to-transparent">
-        <div className="max-w-4xl mx-auto text-center">
-          <h1 className="text-4xl md:text-5xl font-bold mb-4">
-            Where Faith Meets Community
-          </h1>
-          <p className="text-xl text-gray-300 mb-8">
-            Connect spiritually, grow together
-          </p>
-          <button
-            onClick={() => handleAuthClick('signup')}
-            className="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white px-8 py-3 rounded-lg font-semibold transition transform hover:scale-105 active:scale-95"
-          >
-            Join a Circle
-          </button>
-        </div>
-      </section>
-
-      {/* Mission / Vision / Values */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-7xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-16">
-            Our Mission, Vision & Values
-          </h2>
-
-          <div className="grid md:grid-cols-3 gap-8">
-            {/* Mission Card */}
-            <div className="bg-gradient-to-br from-white/5 to-white/10 border border-white/10 rounded-xl p-8 hover:border-white/20 transition duration-300 hover:shadow-lg hover:shadow-blue-500/10">
-              <div className="bg-gradient-to-br from-blue-500 to-blue-600 w-12 h-12 rounded-full flex items-center justify-center mb-4">
-                <Heart size={24} className="text-white" />
-              </div>
-              <h3 className="text-2xl font-bold mb-3">Mission</h3>
-              <p className="text-gray-300">
-                Empower spiritual growth by creating a Christ-centered platform where believers can read Scripture, share reflections, and build meaningful connections with a global faith community.
+      <main>
+        {/* Hero */}
+        <section className="relative -mt-16 pt-16 overflow-hidden bg-[linear-gradient(180deg,#131d3a_0%,var(--bg-main)_100%)]">
+          <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[48rem] max-w-[140vw] h-[32rem] rounded-full blur-[120px] bg-[rgba(223,190,61,0.14)]" />
+          <div className={`${CONTAINER} relative py-14 sm:py-20 grid lg:grid-cols-2 gap-10 lg:gap-14 items-center`}>
+            <Reveal className="text-center lg:text-left">
+              <Eyebrow>About SpringsCircle</Eyebrow>
+              <h1 className="text-[2.3rem] leading-[1.1] sm:text-5xl text-white text-balance" style={DISPLAY_FONT}>
+                Social media feeds the mind. <span className="italic text-[var(--hover-dark)]">We built something for the spirit.</span>
+              </h1>
+              <p className="mt-5 text-base sm:text-lg text-[var(--text-secondary)] leading-relaxed max-w-xl mx-auto lg:mx-0">
+                SpringsCircle began with the Newsprings Youth community and a simple question: what if the app you open
+                every day helped you grow closer to God and to each other, instead of just keeping you scrolling?
               </p>
+            </Reveal>
+            <div className="w-full max-w-[22rem] sm:max-w-[28rem] mx-auto">
+              <ParallaxArt label="A hand typing on a phone while a large phone behind it mirrors the words">
+                <HeroPhones />
+              </ParallaxArt>
             </div>
+          </div>
+        </section>
 
-            {/* Vision Card */}
-            <div className="bg-gradient-to-br from-white/5 to-white/10 border border-white/10 rounded-xl p-8 hover:border-white/20 transition duration-300 hover:shadow-lg hover:shadow-blue-500/10">
-              <div className="bg-gradient-to-br from-blue-500 to-blue-600 w-12 h-12 rounded-full flex items-center justify-center mb-4">
-                <Users size={24} className="text-white" />
-              </div>
-              <h3 className="text-2xl font-bold mb-3">Vision</h3>
-              <p className="text-gray-300">
-                Create a vibrant spiritual community where thousands of believers connect daily, grow together in faith, and support one another on their spiritual journeys through Scripture and prayer.
+        {/* Mission */}
+        <section className={`${SECTION_Y} bg-[var(--bg-main)]`}>
+          <div className={CONTAINER}>
+            <Reveal className="max-w-3xl mx-auto text-center">
+              <Compass size={28} className="mx-auto text-[var(--gold)]" />
+              <p className="mt-5 text-2xl sm:text-3xl leading-snug text-white text-balance" style={DISPLAY_FONT}>
+                Our mission is to help young believers stay <span className="italic text-[var(--hover-dark)]">rooted in scripture</span>,
+                <span className="italic text-[var(--hover-dark)]"> connected to each other</span>, and
+                <span className="italic text-[var(--hover-dark)]"> accountable</span> to the people they're becoming.
               </p>
-            </div>
+            </Reveal>
 
-            {/* Values Card */}
-            <div className="bg-gradient-to-br from-white/5 to-white/10 border border-white/10 rounded-xl p-8 hover:border-white/20 transition duration-300 hover:shadow-lg hover:shadow-blue-500/10">
-              <div className="bg-gradient-to-br from-blue-500 to-blue-600 w-12 h-12 rounded-full flex items-center justify-center mb-4">
-                <Zap size={24} className="text-white" />
-              </div>
-              <h3 className="text-2xl font-bold mb-3">Values</h3>
-              <ul className="space-y-2 text-gray-300">
-                <li className="flex items-center gap-2">
-                  <CheckCircle size={18} className="text-blue-400" />
-                  <span>Faith</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle size={18} className="text-blue-400" />
-                  <span>Community</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle size={18} className="text-blue-400" />
-                  <span>Growth</span>
-                </li>
+            <div className="mt-14 grid gap-4 sm:gap-5 md:grid-cols-3">
+              {PILLARS.map(({ icon: Icon, title, text }, i) => (
+                <Reveal key={title} delay={i * 90} className={`${CARD} p-6 sm:p-7`}>
+                  <span className="inline-flex w-11 h-11 items-center justify-center rounded-xl bg-[rgba(223,190,61,0.12)] text-[var(--gold)]">
+                    <Icon size={20} />
+                  </span>
+                  <h3 className="mt-5 text-lg font-semibold text-white">{title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{text}</p>
+                </Reveal>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* What's built */}
+        <section className={`${SECTION_Y} bg-[var(--bg-main)] border-y border-white/[0.06]`}>
+          <div className={`${CONTAINER} grid lg:grid-cols-2 gap-10 lg:gap-16 items-center`}>
+            <div className="w-full max-w-[30rem] mx-auto order-2 lg:order-1">
+              <ParallaxArt label="A path up a mountain with a daily check-in list">
+                <GrowthScene />
+              </ParallaxArt>
+            </div>
+            <Reveal className="order-1 lg:order-2">
+              <SectionHeader
+                center={false}
+                className="!mb-6"
+                eyebrow="What we've built"
+                title="Everything here works today"
+                subtitle="No placeholders — these are the tools members use every day."
+              />
+              <ul className="grid gap-3">
+                {BUILT.map(({ icon: Icon, text }) => (
+                  <li key={text} className="flex items-center gap-3 text-[0.95rem] text-[var(--text-secondary)]">
+                    <span className="flex-shrink-0 w-8 h-8 rounded-lg bg-[rgba(var(--primary-rgb),0.16)] text-[var(--hover-dark)] flex items-center justify-center">
+                      <Icon size={16} />
+                    </span>
+                    {text}
+                  </li>
+                ))}
               </ul>
-            </div>
+            </Reveal>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Timeline / Story Section */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-blue-900/10 via-transparent to-blue-900/10">
-        <div className="max-w-4xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-16">
-            Our Story
-          </h2>
-
-          <div className="space-y-8">
-            {[
-              {
-                year: '2024',
-                title: 'App Launch',
-                description: 'SpringsCircle launched with core features: Bible reader, voice search, and community feed.',
-              },
-              {
-                year: '2024',
-                title: 'First 1,000 Users',
-                description: 'Reached our first 1,000 active community members and established foundational prayer circles.',
-              },
-              {
-                year: '2025',
-                title: 'Prayer Circles Feature',
-                description: 'Introduced prayer circle functionality, enabling believers to request and give prayer support.',
-              },
-              {
-                year: '2026',
-                title: 'Global Growth',
-                description: 'SpringsCircle now serves thousands of believers worldwide with daily spiritual connections.',
-              },
-            ].map((milestone, idx) => (
-              <div key={idx} className="flex gap-6">
-                <div className="flex flex-col items-center">
-                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center font-bold text-lg">
-                    {idx + 1}
-                  </div>
-                  {idx < 3 && <div className="w-1 h-16 bg-gradient-to-b from-blue-500/50 to-blue-500/0"></div>}
-                </div>
-                <div className="pb-8">
-                  <div className="text-sm font-semibold text-blue-400 mb-2">{milestone.year}</div>
-                  <h3 className="text-xl font-bold mb-2">{milestone.title}</h3>
-                  <p className="text-gray-400">{milestone.description}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Team Section */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-4xl mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-8">Our Team</h2>
-          <div className="bg-gradient-to-br from-white/5 to-white/10 border border-white/10 rounded-xl p-12">
-            <p className="text-2xl font-semibold text-blue-400 mb-4">Coming Soon</p>
-            <p className="text-gray-300">
-              We're building a passionate team dedicated to connecting believers worldwide through Scripture and community.
+        {/* Scripture + CTA */}
+        <section className={`${SECTION_Y} bg-[var(--bg-main)]`}>
+          <Reveal className={`${CONTAINER} text-center max-w-3xl`}>
+            <p className="text-xl sm:text-2xl italic leading-relaxed text-white/90 text-balance" style={DISPLAY_FONT}>
+              “And let us consider one another to provoke unto love and to good works.”
             </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Testimonials Section */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-blue-900/10 via-transparent to-blue-900/10">
-        <div className="max-w-4xl mx-auto">
-          <h2 className="text-3xl md:text-4xl font-bold text-center mb-16">
-            Testimonials
-          </h2>
-
-          <div className="grid md:grid-cols-2 gap-8">
-            {[
-              {
-                avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=mariasantos',
-                quote: '"SpringsCircle has transformed my daily spiritual practice. I can read the Bible anytime and connect with believers who share my faith."',
-                author: 'Maria Santos',
-                role: 'User from Brazil',
-              },
-              {
-                avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=jameschen',
-                quote: '"The voice search feature is incredible. I can finally find Bible verses I remember without knowing the exact chapter and verse."',
-                author: 'James Chen',
-                role: 'User from Singapore',
-              },
-              {
-                avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=davidlee',
-                quote: '"Being part of a prayer circle has been life-changing. I feel supported and surrounded by genuine believers."',
-                author: 'David Lee',
-                role: 'User from South Korea',
-              },
-              {
-                avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=sarahmitchell',
-                quote: '"This platform gave me the spiritual community I was searching for. It\'s truly different from other social media apps."',
-                author: 'Sarah Mitchell',
-                role: 'User from USA',
-              },
-            ].map((testimonial, idx) => (
-              <div key={idx} className="bg-gradient-to-br from-white/5 to-white/10 border border-white/10 rounded-xl p-6">
-                <div className="flex items-center gap-3 mb-4">
-                  <img 
-                    src={testimonial.avatar} 
-                    alt={testimonial.author}
-                    className="w-10 h-10 rounded-full flex-shrink-0"
-                  />
-                  <div>
-                    <p className="font-semibold text-white">{testimonial.author}</p>
-                    <p className="text-xs text-gray-400">{testimonial.role}</p>
-                  </div>
-                </div>
-                <p className="text-gray-200 italic">{testimonial.quote}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Join Section */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8">
-        <div className="max-w-4xl mx-auto text-center">
-          <h2 className="text-3xl md:text-4xl font-bold mb-8">
-            Ready to Join Our Community?
-          </h2>
-          <p className="text-lg text-gray-300 mb-8">
-            Start your spiritual journey with thousands of believers worldwide.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <button
-              onClick={() => handleAuthClick('login')}
-              className="border border-blue-500 text-blue-400 hover:bg-blue-500/10 px-8 py-3 rounded-lg font-semibold transition"
-            >
-              Login
+            <p className="mt-3 text-xs font-bold uppercase tracking-[0.18em] text-[var(--gold)]">Hebrews 10:24</p>
+            <button type="button" onClick={() => setAuthMode('signup')} className={`${BTN_PRIMARY} mt-10 w-full sm:w-auto px-8`}>
+              Join SpringsCircle — free
             </button>
-            <button
-              onClick={() => handleAuthClick('signup')}
-              className="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white px-8 py-3 rounded-lg font-semibold transition transform hover:scale-105 active:scale-95"
-            >
-              Sign Up
-            </button>
-          </div>
-        </div>
-      </section>
+          </Reveal>
+        </section>
+      </main>
 
       <LandingFooter />
     </div>

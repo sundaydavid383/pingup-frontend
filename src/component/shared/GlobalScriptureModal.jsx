@@ -4,7 +4,14 @@ import { useSwipeable } from "react-swipeable";
 import { useScripture } from "../../context/ScriptureContext";
 import { X, Maximize2, Minimize2 } from "lucide-react";
 
+// Only mount the sheet while open, so its hooks always run in the same order
+// (the old early return before hooks crashed React when the modal opened).
 export default function GlobalScriptureModal() {
+  const { scriptureState } = useScripture();
+  return scriptureState.isModalOpen ? <ScriptureSheet /> : null;
+}
+
+function ScriptureSheet() {
   const { 
     scriptureState, 
     closeScripture, 
@@ -14,9 +21,6 @@ export default function GlobalScriptureModal() {
   
   const modalRef = useRef(null);
   const contentRef = useRef(null);
-
-  // Don't render if modal is not open
-  if (!scriptureState.isModalOpen) return null;
 
   // Swipe handlers for dismiss
   const handlers = useSwipeable({

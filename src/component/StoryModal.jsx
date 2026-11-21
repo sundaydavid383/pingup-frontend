@@ -6,9 +6,9 @@ import CancellableLoading from "./shared/CancellableLoading";
 import CustomAlert from "./shared/CustomAlert";
 
 const presetGradients = [
-  ["#4f46e5", "#db2777", "#e11d48"],
+  ["#2447b8", "#db2777", "#e11d48"],
   ["#0d9488", "#16a34a", "#facc15"],
-  ["#be123c", "#9333ea", "#f97316"]
+  ["#be123c", "#2447b8", "#f97316"]
 ];
 
 const stickers = ["😀", "❤️", "🔥", "✨", "🌈"];
@@ -26,8 +26,8 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
   const [isEditing, setIsEditing] = useState(false);
 
   const [backgroundType, setBackgroundType] = useState("gradient");
-  const [gradientColors, setGradientColors] = useState(["#4f46e5", "#db2777", "#e11d48"]);
-  const [solidColor, setSolidColor] = useState("#4f46e5");
+  const [gradientColors, setGradientColors] = useState(["#2447b8", "#db2777", "#e11d48"]);
+  const [solidColor, setSolidColor] = useState("#2447b8");
 
   const [bold, setBold] = useState(false);
   const [italic, setItalic] = useState(false);
@@ -133,14 +133,14 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           width: 100%;
           max-width: 420px;
           background: linear-gradient(160deg, rgba(20, 30, 65, 0.97) 0%, rgba(12, 18, 45, 0.99) 100%);
-          border: 1px solid rgba(59, 92, 203, 0.22);
+          border: 1px solid rgba(47, 91, 216, 0.22);
           border-radius: 24px;
           padding: 0px 10px;
           position: relative;
           box-shadow:
             0 0 0 1px rgba(255,255,255,0.04) inset,
             0 32px 80px rgba(0,0,0,0.6),
-            0 0 60px rgba(59, 92, 203, 0.08);
+            0 0 60px rgba(47, 91, 216, 0.08);
           animation: cardIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
           font-family: 'DM Sans', sans-serif;
         }
@@ -156,7 +156,7 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           position: absolute;
           top: 0; left: 0; right: 0;
           height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(59, 92, 203, 0.6), rgba(131, 109, 240, 0.4), transparent);
+          background: linear-gradient(90deg, transparent, rgba(47, 91, 216, 0.6), rgba(79, 120, 230, 0.4), transparent);
           border-radius: 24px 24px 0 0;
         }
 
@@ -171,16 +171,16 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
         .sm-back-btn {
           width: 36px; height: 36px;
           border-radius: 50%;
-          background: rgba(59, 92, 203, 0.12);
-          border: 1px solid rgba(59, 92, 203, 0.2);
+          background: rgba(47, 91, 216, 0.12);
+          border: 1px solid rgba(47, 91, 216, 0.2);
           color: var(--text-main);
           display: flex; align-items: center; justify-content: center;
           cursor: pointer;
           transition: all 0.2s ease;
         }
         .sm-back-btn:hover {
-          background: rgba(59, 92, 203, 0.25);
-          border-color: rgba(59, 92, 203, 0.45);
+          background: rgba(47, 91, 216, 0.25);
+          border-color: rgba(47, 91, 216, 0.45);
           transform: scale(1.05);
         }
 
@@ -199,7 +199,7 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           width: 6px; height: 6px;
           border-radius: 50%;
           background: var(--primary-color);
-          box-shadow: 0 0 8px rgba(59, 92, 203, 0.8);
+          box-shadow: 0 0 8px rgba(47, 91, 216, 0.8);
         }
 
         /* Preview */
@@ -212,7 +212,7 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           position: relative;
           overflow: hidden;
           border: 1px solid rgba(255,255,255,0.07);
-          box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(59,92,203,0.1) inset;
+          box-shadow: 0 8px 32px rgba(0,0,0,0.4), 0 0 0 1px rgba(47, 91, 216,0.1) inset;
         }
 
         .sm-preview-textarea {
@@ -267,10 +267,10 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           font-weight: 600;
           display: flex; align-items: center; gap: 5px;
           cursor: pointer;
-          box-shadow: 0 4px 14px rgba(59,92,203,0.5);
+          box-shadow: 0 4px 14px rgba(47, 91, 216,0.5);
           transition: all 0.2s ease;
         }
-        .sm-edit-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(59,92,203,0.65); }
+        .sm-edit-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(47, 91, 216,0.65); }
 
         /* Section label */
         .sm-label {
@@ -302,8 +302,8 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           color: var(--text-secondary);
         }
         .sm-pill.active {
-          background: rgba(59, 92, 203, 0.18);
-          border-color: rgba(59, 92, 203, 0.45);
+          background: rgba(47, 91, 216, 0.18);
+          border-color: rgba(47, 91, 216, 0.45);
           color: #a5b8ff;
         }
         .sm-pill:hover:not(.active) { background: rgba(255,255,255,0.08); color: var(--text-main); }
@@ -381,8 +381,8 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           font-weight: 700;
           transition: all 0.18s ease;
         }
-        .sm-fmt-btn:hover { background: rgba(59,92,203,0.15); color: var(--text-main); border-color: rgba(59,92,203,0.3); }
-        .sm-fmt-btn.active { background: rgba(59,92,203,0.22); border-color: rgba(59,92,203,0.5); color: #a5b8ff; }
+        .sm-fmt-btn:hover { background: rgba(47, 91, 216,0.15); color: var(--text-main); border-color: rgba(47, 91, 216,0.3); }
+        .sm-fmt-btn.active { background: rgba(47, 91, 216,0.22); border-color: rgba(47, 91, 216,0.5); color: #a5b8ff; }
 
         .sm-fmt-select {
           height: 32px;
@@ -398,8 +398,8 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           transition: all 0.18s ease;
         }
         .sm-fmt-select:hover, .sm-fmt-select:focus {
-          background: rgba(59,92,203,0.12);
-          border-color: rgba(59,92,203,0.35);
+          background: rgba(47, 91, 216,0.12);
+          border-color: rgba(47, 91, 216,0.35);
           color: var(--text-main);
         }
 
@@ -421,7 +421,7 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           display: flex; align-items: center; justify-content: center;
           transition: all 0.18s ease;
         }
-        .sm-sticker-btn:hover { background: rgba(59,92,203,0.15); transform: scale(1.12); border-color: rgba(59,92,203,0.3); }
+        .sm-sticker-btn:hover { background: rgba(47, 91, 216,0.15); transform: scale(1.12); border-color: rgba(47, 91, 216,0.3); }
 
         /* Mode toggle */
         .sm-mode-row {
@@ -447,10 +447,10 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           font-family: 'DM Sans', sans-serif;
         }
         .sm-mode-btn.active {
-          background: rgba(59, 92, 203, 0.18);
-          border-color: rgba(59, 92, 203, 0.45);
+          background: rgba(47, 91, 216, 0.18);
+          border-color: rgba(47, 91, 216, 0.45);
           color: #c7d3ff;
-          box-shadow: 0 0 16px rgba(59,92,203,0.15);
+          box-shadow: 0 0 16px rgba(47, 91, 216,0.15);
         }
         .sm-mode-btn:hover:not(.active) { background: rgba(255,255,255,0.07); color: var(--text-main); }
 
@@ -472,7 +472,7 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
           justify-content: center;
           gap: 8px;
           font-family: 'DM Sans', sans-serif;
-          box-shadow: 0 6px 24px rgba(59, 92, 203, 0.4), 0 0 0 1px rgba(255,255,255,0.06) inset;
+          box-shadow: 0 6px 24px rgba(47, 91, 216, 0.4), 0 0 0 1px rgba(255,255,255,0.06) inset;
           transition: all 0.22s ease;
           position: relative;
           overflow: hidden;
@@ -486,14 +486,14 @@ const StoryModal = ({ setShowModal, fetchStories }) => {
         }
         .sm-post-btn:hover {
           transform: translateY(-1px);
-          box-shadow: 0 10px 32px rgba(59, 92, 203, 0.55), 0 0 0 1px rgba(255,255,255,0.1) inset;
+          box-shadow: 0 10px 32px rgba(47, 91, 216, 0.55), 0 0 0 1px rgba(255,255,255,0.1) inset;
         }
         .sm-post-btn:active { transform: translateY(0); }
 
         /* Divider */
         .sm-divider {
           height: 1px;
-          background: linear-gradient(90deg, transparent, rgba(59,92,203,0.2), transparent);
+          background: linear-gradient(90deg, transparent, rgba(47, 91, 216,0.2), transparent);
           margin: 14px 0 0;
         }
       `}</style>

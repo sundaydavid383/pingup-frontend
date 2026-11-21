@@ -39,7 +39,7 @@ const chunkText = (text, size = 160) => {
 };
 
 const ChapterTTS = forwardRef(
-  ({ text, speed = 0.7, progress, setProgress, moodVolume = 0.9, verseOffsetsRef }, ref) => {
+  ({ text, speed = 0.7, progress, setProgress, moodVolume = 0.9, verseOffsetsRef, onStateChange }, ref) => {
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [isLoadingTTS, setIsLoadingTTS] = useState(false);
     const [alert, setAlert] = useState(null);
@@ -51,6 +51,12 @@ const ChapterTTS = forwardRef(
     const chunkIndexRef = useRef(0);
     const shouldSpeakRef = useRef(false);
     const readingSpeedRef = useRef(speed);
+    const [currentIndex, setCurrentIndex] = useState(-1);
+
+    // Let the playback bar mirror play state and the verse being read
+    useEffect(() => {
+      onStateChange?.({ speaking: isSpeaking, loading: isLoadingTTS, index: currentIndex });
+    }, [isSpeaking, isLoadingTTS, currentIndex]);
 
     // ------------------------------
     // Keep speed ref in sync
@@ -91,6 +97,7 @@ const ChapterTTS = forwardRef(
       setIsSpeaking(false);
       setIsLoadingTTS(false);
       setProgress(0);
+      setCurrentIndex(-1);
     }, [text, setProgress]);
 
     // ------------------------------
@@ -110,6 +117,7 @@ const ChapterTTS = forwardRef(
         notifyStartSpeaking(); // Notify TTS context
 
         setProgress(Math.round(((index + 1) / chunks.length) * 100));
+        setCurrentIndex(index);
 
         // highlight verse if available
         if (verseUnits[index]) {
@@ -188,6 +196,7 @@ const ChapterTTS = forwardRef(
       setIsSpeaking(false);
       setIsLoadingTTS(false);
       setProgress(0);
+      setCurrentIndex(-1);
     };
 
     // ------------------------------
@@ -204,6 +213,23 @@ const ChapterTTS = forwardRef(
         window.speechSynthesis.cancel();
         shouldSpeakRef.current = true;
         chunkIndexRef.current = index;
+        playChunk(index);
+      },
+      toggle() {
+        handlePlayChapter();
+      },
+      stop() {
+        stopSpeaking();
+      },
+      // Start reading from a given verse (0-based index within the chapter)
+      playFromVerse(i) {
+        const chunks = verseUnits.length ? verseUnits.map(v => v.text) : chunkText(text);
+        if (!chunks.length || !window.speechSynthesis) return;
+        const index = Math.max(0, Math.min(chunks.length - 1, i));
+        window.speechSynthesis.cancel();
+        shouldSpeakRef.current = true;
+        chunkIndexRef.current = index;
+        setIsLoadingTTS(true);
         playChunk(index);
       },
       pauseForSpeedChange(newSpeed) {

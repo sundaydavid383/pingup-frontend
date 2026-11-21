@@ -1,200 +1,240 @@
-import React, { useState } from 'react';
-import Header from '@/component/Admin/Header';
-import Breadcrumb from '@/component/Admin/Breadcrumb';
-import Card from '@/component/Admin/Card';
-import Badge from '@/component/Admin/Badge';
-import Button from '@/component/Admin/Button';
-import SidePanel from '@/component/Admin/SidePanel';
-import Select from '@/component/Admin/Select';
-import Input from '@/component/Admin/Input';
-import { Search, Download, Eye, Trash2 } from 'lucide-react';
-import { mockMembers } from '@/data/adminMockData';
+import React, { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import { Search, Download, Users, ExternalLink } from "lucide-react";
+import axiosBase from "../../utils/axiosBase";
+import { useAdmin } from "../../component/Admin/AdminGate";
+import {
+  PageHeader, Panel, Avatar, Badge, Pager, Drawer, Confirm, Empty, ErrorBox, SkeletonRows,
+  useAdminQuery, useDebounced, useToast, timeAgo, notifyChanged, errMsg,
+} from "../../component/Admin/ui";
+
+const ROLE_TONE = { admin: "ink", moderator: "warn", user: "dim" };
+
+function toCsv(users) {
+  const cols = ["name", "username", "email", "role", "status", "joined", "lastActive"];
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = users.map((u) => [u.name, u.username, u.email, u.role, u.isSuspended ? "suspended" : "active",
+    u.createdAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10)].map(esc).join(","));
+  return [cols.join(","), ...rows].join("\n");
+}
+
+function MemberDrawer({ id, onClose, onChanged, toast }) {
+  const me = useAdmin();
+  const { data, loading, error, reload } = useAdminQuery(id ? `/api/admin/users/${id}` : null, {});
+  const [confirm, setConfirm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const u = data?.user;
+  const isSelf = u && String(u._id) === String(me?._id);
+
+  const patch = async (body, okMsg) => {
+    setBusy(true);
+    try {
+      await axiosBase.patch(`/api/admin/users/${id}`, body);
+      toast(okMsg);
+      reload();
+      onChanged();
+    } catch (e) {
+      toast(errMsg(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    try {
+      await axiosBase.delete(`/api/admin/users/${id}`);
+      toast("Member removed");
+      onChanged();
+      onClose();
+    } catch (e) {
+      toast(errMsg(e), "error");
+    }
+  };
+
+  return (
+    <Drawer
+      open={!!id}
+      onClose={onClose}
+      title={u?.name || "Member"}
+      footer={u && !isSelf && (
+        <>
+          {u.isSuspended
+            ? <button className="ad-btn ad-btn-primary" disabled={busy} onClick={() => patch({ suspended: false }, "Suspension lifted")}>Lift suspension</button>
+            : <button className="ad-btn ad-btn-ghost" disabled={busy} onClick={() => setConfirm("suspend")}>Suspend</button>}
+          {me?.role === "admin" && u.role !== "admin" && (
+            <button className="ad-btn ad-btn-danger" disabled={busy} onClick={() => setConfirm("remove")}>Remove</button>
+          )}
+        </>
+      )}
+    >
+      {!id ? null : loading && !u ? <SkeletonRows n={5} /> : error ? <ErrorBox message={error} onRetry={reload} /> : u && (
+        <>
+          <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+            <Avatar user={u} size={60} />
+            <div style={{ minWidth: 0 }}>
+              <div className="ad-person-name" style={{ fontSize: 17 }}>{u.name}{u.isOnline && <span className="ad-online" title="Online" />}</div>
+              <div className="ad-person-sub">@{u.username}</div>
+              <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                <Badge tone={ROLE_TONE[u.role]}>{u.role}</Badge>
+                <Badge tone={u.isSuspended ? "bad" : "ok"}>{u.isSuspended ? "suspended" : "active"}</Badge>
+              </div>
+            </div>
+          </div>
+
+          {u.isSuspended && u.suspendedReason && <p className="ad-flags" style={{ marginTop: 14 }}>Reason: {u.suspendedReason}</p>}
+
+          <dl className="ad-kv">
+            <dt>Email</dt><dd>{u.email}</dd>
+            <dt>Joined</dt><dd>{new Date(u.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</dd>
+            <dt>Last active</dt><dd>{u.isOnline ? "Online now" : timeAgo(u.lastActiveAt)}</dd>
+            <dt>Sign-in</dt><dd style={{ textTransform: "capitalize" }}>{u.provider || "email"}</dd>
+            {u.churchName && <><dt>Church</dt><dd>{u.churchName}{u.churchRole ? ` · ${u.churchRole}` : ""}</dd></>}
+            <dt>Activity</dt><dd>{u.postCount} posts · {u.followers} followers · {u.connections} connections</dd>
+            <dt>Reports</dt><dd>{u.reportsAgainst ? <Badge tone="bad">{u.reportsAgainst} against them</Badge> : "None"}</dd>
+          </dl>
+
+          {me?.role === "admin" && !isSelf && (
+            <label className="ad-field">
+              <span>Role</span>
+              <select className="ad-select" style={{ width: "100%" }} value={u.role} disabled={busy}
+                onChange={(e) => patch({ role: e.target.value }, `Role changed to ${e.target.value}`)}>
+                <option value="user">Member</option>
+                <option value="moderator">Moderator — can review posts & reports</option>
+                <option value="admin">Admin — full access</option>
+              </select>
+            </label>
+          )}
+
+          <Link to={`/profile/${u._id}`} className="ad-btn ad-btn-ghost ad-btn-sm"><ExternalLink size={14} /> View profile</Link>
+
+          {u.recentPosts?.length > 0 && (
+            <>
+              <h3 className="ad-panel-title" style={{ margin: "22px 0 8px" }}>Recent posts</h3>
+              <ul className="ad-list">
+                {u.recentPosts.map((p) => (
+                  <li key={p._id} style={{ display: "block" }}>
+                    <div style={{ fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.content || "(media post)"}</div>
+                    <div className="ad-person-sub">{timeAgo(p.createdAt)} · {p.likesCount} likes{p.isFlagged ? " · flagged" : ""}</div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+
+      <Confirm
+        open={confirm === "suspend"}
+        title={`Suspend ${u?.name}?`}
+        text="They’ll be signed out everywhere and can’t sign back in until you lift it."
+        confirmLabel="Suspend"
+        danger
+        withReason
+        onCancel={() => setConfirm(null)}
+        onConfirm={async (reason) => { await patch({ suspended: true, reason }, "Member suspended"); setConfirm(null); }}
+      />
+      <Confirm
+        open={confirm === "remove"}
+        title={`Remove ${u?.name}?`}
+        text="Their account is closed and hidden. Posts stay in the database for records but are no longer reachable from their profile."
+        confirmLabel="Remove member"
+        danger
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => { await remove(); setConfirm(null); }}
+      />
+    </Drawer>
+  );
+}
 
 export default function Members() {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterRole, setFilterRole] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
-  const [selectedMember, setSelectedMember] = useState(null);
-  const [showPanel, setShowPanel] = useState(false);
+  const [search, setSearch] = useState("");
+  const [role, setRole] = useState("");
+  const [status, setStatus] = useState("");
+  const [page, setPage] = useState(1);
+  const [openId, setOpenId] = useState(null);
+  const q = useDebounced(search);
+  const { show, node } = useToast();
+  useEffect(() => setPage(1), [q, role, status]);
 
-  const filteredMembers = mockMembers.filter((member) => {
-    const matchesSearch =
-      member.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      member.email.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesRole = !filterRole || member.role === filterRole;
-    const matchesStatus = !filterStatus || member.status === filterStatus;
-    return matchesSearch && matchesRole && matchesStatus;
-  });
+  const { data, loading, error, reload } = useAdminQuery("/api/admin/users", { search: q, role, status, page, limit: 20 });
+  const users = data?.users || [];
+
+  const exportCsv = () => {
+    const blob = new Blob([toCsv(users)], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `members-page-${page}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
 
   return (
     <>
-      <Header title="Members" />
-      <div className="p-6 lg:p-8">
-        <Breadcrumb items={[{ label: 'Members' }]} />
+      <PageHeader
+        eyebrow="People"
+        title="Members"
+        desc="Search, review and manage everyone in the circle."
+        actions={<button className="ad-btn ad-btn-ghost" onClick={exportCsv} disabled={!users.length}><Download size={15} /> Export this page</button>}
+      />
 
-        {/* Filters */}
-        <Card className="mb-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="flex items-center bg-gray-100 rounded-lg px-4">
-              <Search size={18} className="text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search members..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="bg-transparent outline-none flex-1 ml-2 py-2"
-              />
-            </div>
-            <Select
-              options={[
-                { label: 'All Roles', value: '' },
-                { label: 'Member', value: 'Member' },
-                { label: 'Leader', value: 'Leader' },
-                { label: 'Admin', value: 'Admin' },
-              ]}
-              value={filterRole}
-              onChange={(e) => setFilterRole(e.target.value)}
-              placeholder="Filter by role"
-            />
-            <Select
-              options={[
-                { label: 'All Status', value: '' },
-                { label: 'Active', value: 'Active' },
-                { label: 'Suspended', value: 'Suspended' },
-              ]}
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              placeholder="Filter by status"
-            />
-            <Button variant="secondary" className="w-full flex items-center justify-center gap-2">
-              <Download size={18} />
-              Export CSV
-            </Button>
-          </div>
-        </Card>
-
-        {/* Members Table */}
-        <Card>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-gray-200">
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900">Name</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900">Email</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900">Role</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900">Join Date</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900">Status</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredMembers.map((member) => (
-                  <tr key={member.id} className="border-b border-gray-100 hover:bg-gray-50">
-                    <td className="px-4 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 bg-[#1e40af] rounded-full flex items-center justify-center text-white text-xs font-bold">
-                          {member.avatar}
-                        </div>
-                        <span className="text-gray-900 font-medium">{member.name}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-4 text-sm text-gray-600">{member.email}</td>
-                    <td className="px-4 py-4">
-                      <Badge variant="default">{member.role}</Badge>
-                    </td>
-                    <td className="px-4 py-4 text-sm text-gray-600">{member.joinDate}</td>
-                    <td className="px-4 py-4">
-                      <Badge variant={member.status === 'Active' ? 'active' : 'suspended'}>
-                        {member.status}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-4">
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => {
-                            setSelectedMember(member);
-                            setShowPanel(true);
-                          }}
-                          className="p-2 hover:bg-gray-100 rounded-lg"
-                          title="View Profile"
-                        >
-                          <Eye size={16} className="text-[#1e40af]" />
-                        </button>
-                        <button className="p-2 hover:bg-gray-100 rounded-lg" title="Delete">
-                          <Trash2 size={16} className="text-red-600" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+      <div className="ad-toolbar">
+        <div className="ad-search">
+          <Search size={16} />
+          <input className="ad-input" placeholder="Search name, username or email" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search members" />
+        </div>
+        <select className="ad-select" value={role} onChange={(e) => setRole(e.target.value)} aria-label="Filter by role">
+          <option value="">All roles</option>
+          <option value="user">Members</option>
+          <option value="moderator">Moderators</option>
+          <option value="admin">Admins</option>
+        </select>
+        <select className="ad-select" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+          <option value="">Any status</option>
+          <option value="online">Online now</option>
+          <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
+        </select>
       </div>
 
-      {/* Member Detail Side Panel */}
-      <SidePanel isOpen={showPanel} onClose={() => setShowPanel(false)} title={selectedMember?.name || 'Member Profile'}>
-        {selectedMember && (
-          <div className="space-y-6">
-            <div className="flex justify-center">
-              <div className="w-20 h-20 bg-[#1e40af] rounded-full flex items-center justify-center text-white text-4xl font-bold">
-                {selectedMember.avatar}
-              </div>
-            </div>
-            <div className="space-y-4 text-sm">
-              <div>
-                <p className="text-gray-600">Email</p>
-                <p className="font-medium text-gray-900">{selectedMember.email}</p>
-              </div>
-              <div>
-                <p className="text-gray-600">Role</p>
-                <p className="font-medium text-gray-900">{selectedMember.role}</p>
-              </div>
-              <div>
-                <p className="text-gray-600">Status</p>
-                <Badge variant={selectedMember.status === 'Active' ? 'active' : 'suspended'}>
-                  {selectedMember.status}
-                </Badge>
-              </div>
-              <div>
-                <p className="text-gray-600">Join Date</p>
-                <p className="font-medium text-gray-900">{selectedMember.joinDate}</p>
-              </div>
-              <div>
-                <p className="text-gray-600">Last Active</p>
-                <p className="font-medium text-gray-900">{selectedMember.lastActive}</p>
-              </div>
-              <div>
-                <p className="text-gray-600">Bio</p>
-                <p className="font-medium text-gray-900">{selectedMember.bio}</p>
-              </div>
-              <div>
-                <p className="text-gray-600">Posts</p>
-                <p className="font-medium text-gray-900">{selectedMember.postCount}</p>
-              </div>
-              <div>
-                <p className="text-gray-600">Groups</p>
-                <div className="mt-2 space-y-1">
-                  {selectedMember.groupMemberships?.map((group) => (
-                    <Badge key={group} variant="default" className="mr-2">
-                      {group}
-                    </Badge>
+      <Panel flush>
+        {error ? <ErrorBox message={error} onRetry={reload} /> : loading && !data ? <SkeletonRows /> : !users.length ? (
+          <Empty icon={Users} title="No members match" text="Try a different search or filter." />
+        ) : (
+          <>
+            <div className="ad-table-wrap">
+              <table className="ad-table">
+                <thead>
+                  <tr><th>Member</th><th className="hide-sm">Email</th><th>Role</th><th>Status</th><th className="hide-sm">Joined</th><th className="hide-sm">Last active</th></tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u._id} className="clickable" onClick={() => setOpenId(u._id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpenId(u._id)}>
+                      <td>
+                        <div className="ad-person">
+                          <Avatar user={u} />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="ad-person-name">{u.name}{u.isOnline && <span className="ad-online" title="Online" />}</div>
+                            <div className="ad-person-sub">@{u.username}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="hide-sm">{u.email}</td>
+                      <td><Badge tone={ROLE_TONE[u.role]}>{u.role === "user" ? "member" : u.role}</Badge></td>
+                      <td><Badge tone={u.isSuspended ? "bad" : "ok"}>{u.isSuspended ? "suspended" : "active"}</Badge></td>
+                      <td className="hide-sm">{new Date(u.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</td>
+                      <td className="hide-sm">{u.isOnline ? "now" : timeAgo(u.lastActiveAt)}</td>
+                    </tr>
                   ))}
-                </div>
-              </div>
+                </tbody>
+              </table>
             </div>
-            <div className="space-y-2 pt-4 border-t border-gray-200">
-              <Button className="w-full" variant="secondary">
-                Change Role
-              </Button>
-              <Button className="w-full" variant="danger">
-                Suspend Member
-              </Button>
-            </div>
-          </div>
+            <Pager page={data.page} pages={data.pages} total={data.total} onPage={setPage} unit="members" />
+          </>
         )}
-      </SidePanel>
+      </Panel>
+
+      <MemberDrawer id={openId} onClose={() => setOpenId(null)} onChanged={() => { reload(); notifyChanged(); }} toast={show} />
+      {node}
     </>
   );
 }

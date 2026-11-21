@@ -187,7 +187,7 @@ if (count === 2) {
   key={index}
   onClick={(e) => {
     e.stopPropagation();
-    if (isImage) onImageClick(index);
+    if (isImage) { setViewerMediaIndex(index); setViewerOpen(true); }
   }}
   className={`relative overflow-hidden cursor-pointer
     ${isVideo || isYouTube ? "bg-black" : "bg-gray-100"}

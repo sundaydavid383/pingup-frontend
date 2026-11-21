@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import axiosBase from "../utils/axiosBase";
 import { useMessageContext } from "./MessageContext"; // 🟩 import MessageContext hook
 import { useNotificationContext } from "./NotificationContext";
-import assets from "../assets/assets";
+import { detachDeviceOnLogout } from "../utils/push";
 
 const AuthContext = createContext();
 export const useAuth = () => useContext(AuthContext);
@@ -27,7 +27,6 @@ export const AuthProvider = ({ children }) => {
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sponsors, setSponsors] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
   
@@ -91,6 +90,9 @@ const handleRead = async (notificationId) => {
     
     setUser(userData);
     setToken(token);
+    localStorage.setItem("token", token);
+    // Let token-dependent providers (notifications) refetch immediately.
+    setTimeout(() => window.dispatchEvent(new Event("authChanged")), 0);
 
     const needsPasswordSetup = options.needsPasswordSetup === true || userData?.password === null;
     setShowPasswordModal(needsPasswordSetup);
@@ -115,6 +117,8 @@ const handleRead = async (notificationId) => {
 
   const logout = () => {
     console.log("🚪 [AuthContext] Logout initiated");
+    // Detach this device's push subscription while we still have a token.
+    detachDeviceOnLogout().catch(() => {});
     setUser(null);
     setToken(null);
     setShowPasswordModal(false);
@@ -123,16 +127,20 @@ const handleRead = async (notificationId) => {
     resetUnread(); // 🟩 clear unread messages on logout
   };
 
+  // Expired / revoked session (axios 401 or socket "accountSuspended"):
+  // log out in-app instead of hard-reloading the page.
   useEffect(() => {
-    const fetchSponsors = async () => {
-      try {
-        setSponsors(assets.advisite_brand);
-      } catch (err) {
-        console.error("❌ Sponsor error:", err.message);
-      }
+    const onExpired = () => {
+      setUser(null);
+      setToken(null);
+      setShowPasswordModal(false);
+      setShowOnboarding(false);
+      resetUnread();
     };
-    fetchSponsors();
-  }, []);
+    window.addEventListener("sessionExpired", onExpired);
+    return () => window.removeEventListener("sessionExpired", onExpired);
+  }, [resetUnread]);
+
 
   return (
     <AuthContext.Provider
@@ -156,7 +164,6 @@ const handleRead = async (notificationId) => {
         loadingNotifications,
         fetchNotifications,
         handleRead,
-        sponsors,
       }}
     >
       {children}

@@ -1,20 +1,15 @@
-import React from 'react';
-import Header from '@/component/Admin/Header';
-import Breadcrumb from '@/component/Admin/Breadcrumb';
-import Card from '@/component/Admin/Card';
+import React, { useState } from "react";
+import { PageHeader } from "../../component/Admin/ui";
+import { Composer, History } from "./Announcements";
 
 export default function Notifications() {
+  const [k, setK] = useState(0);
   return (
     <>
-      <Header title="Notifications" />
-      <div className="p-6 lg:p-8">
-        <Breadcrumb items={[{ label: 'Notifications' }]} />
-        <Card>
-          <div className="text-center py-12">
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Notifications</h2>
-            <p className="text-gray-600">Page content coming soon...</p>
-          </div>
-        </Card>
+      <PageHeader eyebrow="Outreach" title="Direct notice" desc="Send one member a message from the SpringsCircle team." />
+      <div className="ad-grid ad-grid-2">
+        <Composer direct onSent={() => setK((x) => x + 1)} />
+        <History directOnly refreshKey={k} />
       </div>
     </>
   );

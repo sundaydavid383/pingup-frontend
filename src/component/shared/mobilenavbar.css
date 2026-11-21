@@ -49,7 +49,7 @@
     90deg,
     transparent 0%,
     rgba(var(--primary-rgb), 0.35) 30%,
-    rgba(131, 109, 240, 0.4) 60%,
+    rgba(79, 120, 230, 0.4) 60%,
     transparent 100%
   );
 }
@@ -189,8 +189,11 @@
    Layout spacer — whatever div has mobilenav_intervention
    needs bottom padding equal to the nav height + safe area
    ══════════════════════════════════════════════════════ */
-.mobilenav_intervention {
-  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+/* Only where the bottom navbar is actually visible (see breakpoints.js). */
+@media (max-width: 639px) {
+  .mobilenav_intervention {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ══════════════════════════════════════════════════════
@@ -210,7 +213,8 @@
   }
 }
 
-@media (max-width: 550px) {
+/* Keep in sync with MOBILE_MAX in src/constants/breakpoints.js */
+@media (max-width: 639px) {
   .mobile-navbar {
     display: flex;
   }

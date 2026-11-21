@@ -183,7 +183,7 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
           width: 100%;
           max-width: 560px;
           background: linear-gradient(145deg, #0d1529, #111b38);
-          border: 1px solid rgba(59,92,203,0.2);
+          border: 1px solid rgba(var(--primary-rgb),0.2);
           border-radius: 20px;
           overflow: hidden;
           box-shadow: 0 32px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.04);
@@ -197,12 +197,12 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
         .rm-orb--1 {
           width: 260px; height: 260px;
           top: -80px; right: -60px;
-          background: rgba(59,92,203,0.12);
+          background: rgba(var(--primary-rgb),0.12);
         }
         .rm-orb--2 {
           width: 200px; height: 200px;
           bottom: -60px; left: -40px;
-          background: rgba(139,92,246,0.08);
+          background: rgba(79,120,230,0.08);
         }
         .rm-header {
           display: flex;
@@ -218,7 +218,7 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
         .rm-moon-icon {
           width: 34px; height: 34px;
           display: flex; align-items: center; justify-content: center;
-          background: rgba(59,92,203,0.15);
+          background: rgba(var(--primary-rgb),0.15);
           border-radius: 10px;
           color: #7b9cf5;
           flex-shrink: 0;
@@ -258,7 +258,7 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
         }
         .rm-progress-fill {
           height: 100%;
-          background: linear-gradient(90deg, #3b5ccb, #7b9cf5);
+          background: linear-gradient(90deg, var(--primary), #7b9cf5);
           border-radius: 99px;
         }
         .rm-body {
@@ -309,7 +309,7 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
           box-sizing: border-box;
         }
         .rm-textarea::placeholder { color: rgba(148,163,184,0.4); }
-        .rm-textarea:focus { border-color: rgba(59,92,203,0.5); }
+        .rm-textarea:focus { border-color: rgba(var(--primary-rgb),0.5); }
         .rm-footer {
           display: flex;
           align-items: center;
@@ -323,7 +323,7 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
           display: flex;
           align-items: center;
           gap: 6px;
-          background: var(--primary-color, #3b5ccb);
+          background: var(--primary-color, #2f5bd8);
           color: #fff;
           border: none;
           border-radius: 10px;
@@ -386,7 +386,7 @@ const ReflectionMode = ({ task, onClose, onComplete }) => {
           font-size: 10px;
           font-weight: 700;
           color: #7b9cf5;
-          background: rgba(59,92,203,0.12);
+          background: rgba(var(--primary-rgb),0.12);
           padding: 2px 6px;
           border-radius: 4px;
           flex-shrink: 0;

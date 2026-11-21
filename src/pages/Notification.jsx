@@ -8,7 +8,7 @@ import CategoryNotifications from "../component/CategoryNotifications";
 import { useNotificationContext } from "../context/NotificationContext";
 
 const Notification = () => {
-  const { loadingNotifications, sponsors } = useAuth();
+  const { loadingNotifications } = useAuth();
   const { activeNotifications, unreadCountByCategory } = useNotificationContext();
   const prevCountRef = useRef(0);
 
@@ -19,30 +19,10 @@ const Notification = () => {
   const hasUnread = Object.values(unreadCountByCategory).some((c) => c > 0);
 
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        width: "100%",
-        minHeight: "100vh",
-        background: "#f8f9fa",
-        boxSizing: "border-box",
-      }}
-    >
+    <div className="nt-page">
       {/* ── Main notification column ── */}
-      <div
-        style={{
-          flex: "1 1 0%",   /* grow and shrink freely */
-          minWidth: 0,       /* critical: lets flex child shrink below content size */
-          padding: "24px 16px 80px",
-          boxSizing: "border-box",
-          display: "flex",
-          flexDirection: "column",
-          gap: "12px",
-          /* cap width when there's no sidebar (< lg) */
-          maxWidth: "100%",
-        }}
-      >
+      <div className="nt-main">
+       <div className="nt-wrap">
         {loadingNotifications ? (
           <NotificationSkeleton />
         ) : (
@@ -50,10 +30,11 @@ const Notification = () => {
         )}
 
         {hasUnread && !loadingNotifications && (
-          <div style={{ position: "sticky", bottom: 16, zIndex: 10 }}>
+          <div style={{ position: "sticky", bottom: 16, zIndex: 10, marginTop: 12 }}>
             <NotificationRemovalBar />
           </div>
         )}
+       </div>
       </div>
 
       {/*
@@ -63,9 +44,9 @@ const Notification = () => {
        * whatever space remains after the aside takes its 330px.
        * No margin-right hacks needed — flexbox handles it.
        */}
-      <RightSidebar sponsors={sponsors} loading={!sponsors} />
+      <RightSidebar />
 
-      <MediumSidebarToggle sponsors={sponsors} />
+      <MediumSidebarToggle />
     </div>
   );
 };

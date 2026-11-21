@@ -8,21 +8,21 @@ export const THEMES = {
   Default: {
     name: "Light",
     vars: {
-      "--primary": "#6366f1",
-      "--primary-hover": "#4f46e5",
+      "--primary": "#2f5bd8",
+      "--primary-hover": "#2447b8",
       "--input-primary": "#ffffffff",
-      "--input-accent": "#6366f1",
+      "--input-accent": "#2f5bd8",
       "--input-bg-color": "#f9fafb",
       "--input-text-color": "#0f172a",
       "--input-shadow": "0 8px 24px rgba(15, 23, 42, 0.08)",
-      "--input-chatbox-bg-gradient": "linear-gradient(180deg, #f9fafb 0%, #eef2ff 100%)",
+      "--input-chatbox-bg-gradient": "linear-gradient(180deg, #f9fafb 0%, #eef3fe 100%)",
       "--input-bubble-sender": "#ffffff",
-      "--input-bubble-receiver": "#6366f1",
+      "--input-bubble-receiver": "#2f5bd8",
       "--input-ui-overlay": "rgba(255,255,255,0.75)",
       "--input-error": "#ef4444",
       "--input-sending": "#f59e0b",
       "--input-sent-check": "#64748b",
-      "--input-delivered-check": "#6366f1",
+      "--input-delivered-check": "#2f5bd8",
       "--input-seen-check": "#22c55e"
     }
   },
@@ -30,21 +30,21 @@ export const THEMES = {
   Dark: {
     name: "Dark",
     vars: {
-      "--primary": "#3055d1",
-      "--primary-hover": "#6366f1",
+      "--primary": "#4a73e8",
+      "--primary-hover": "#6f92ee",
       "--input-primary": "#000000ff",
-      "--input-accent": "#3055d1",
+      "--input-accent": "#4a73e8",
       "--input-bg-color": "#020617",
       "--input-text-color": "#e5e7eb",
       "--input-shadow": "0 10px 30px rgba(0,0,0,0.6)",
       "--input-chatbox-bg-gradient": "linear-gradient(180deg, #020617 0%, #020617 60%, #030a1a 100%)",
       "--input-bubble-sender": "#020617",
-      "--input-bubble-receiver": "#3055d1",
+      "--input-bubble-receiver": "#4a73e8",
       "--input-ui-overlay": "rgba(2,6,23,0.85)",
       "--input-error": "#f87171",
       "--input-sending": "#facc15",
       "--input-sent-check": "#94a3b8",
-      "--input-delivered-check": "#3055d1",
+      "--input-delivered-check": "#4a73e8",
       "--input-seen-check": "#34d399"
     }
   },
@@ -314,6 +314,99 @@ export const THEMES = {
   }
 };
 
+// ── Full token set per theme ────────────────────────────────────────────
+// Each theme above defines its accent (and chat colours). From that accent we
+// derive EVERYTHING the app paints with — the accent scale, soft highlights,
+// readable accent text, and light or dark surfaces — so picking a theme
+// changes the whole app, not just the chat bubbles.
+
+/** Themes that use dark surfaces. Every other theme is light. */
+export const DARK_THEMES = new Set(["Dark"]);
+export const themeMode = (key) => (DARK_THEMES.has(key) ? "dark" : "light");
+
+const hexToRgb = (hex) => {
+  const h = String(hex).replace("#", "").slice(0, 6);
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const toHex = (rgb) => "#" + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+/** Mix colour a into colour b by `t` (0 = all b, 1 = all a). */
+const mix = (a, b, t) => {
+  const A = hexToRgb(a), B = hexToRgb(b);
+  return toHex(A.map((v, i) => v * t + B[i] * (1 - t)));
+};
+
+const LIGHT_SURFACES = {
+  "--pro-surface": "#ffffff",
+  "--pro-surface-2": "#f8fafc",
+  "--pro-hover": "#f1f5f9",
+  "--pro-border": "#e5e7eb",
+  "--pro-border-strong": "#d1d5db",
+  "--pro-text": "#0f172a",
+  "--pro-text-2": "#334155",
+  "--pro-muted": "#64748b",
+  "--pro-faint": "#94a3b8",
+  "--pro-shadow": "0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06)",
+  "--pro-shadow-lg": "0 10px 30px -12px rgba(15, 23, 42, 0.18)",
+};
+const DARK_SURFACES = {
+  "--pro-bg": "#0b1120",
+  "--pro-surface": "#111827",
+  "--pro-surface-2": "#0f172a",
+  "--pro-hover": "#1a2234",
+  "--pro-border": "#1f2937",
+  "--pro-border-strong": "#334155",
+  "--pro-text": "#e5e7eb",
+  "--pro-text-2": "#cbd5e1",
+  "--pro-muted": "#94a3b8",
+  "--pro-faint": "#64748b",
+  "--pro-shadow": "0 1px 2px rgba(0, 0, 0, 0.35)",
+  "--pro-shadow-lg": "0 10px 30px -12px rgba(0, 0, 0, 0.6)",
+};
+
+/** All CSS variables for a theme key (falls back to Light). */
+export const themeVarsFor = (key) => {
+  const theme = THEMES[key] || THEMES.Default;
+  const mode = themeMode(THEMES[key] ? key : "Default");
+  const P = theme.vars["--primary"];
+  const H = theme.vars["--primary-hover"] || mix(P, "#000000", 0.85);
+  const [r, g, b] = hexToRgb(P);
+  const dark = mode === "dark";
+
+  return {
+    ...theme.vars,
+    // accent scale
+    "--primary-color": P,
+    "--primary-rgb": `${r}, ${g}, ${b}`,
+    "--brand-50": mix(P, "#ffffff", 0.07),
+    "--brand-100": mix(P, "#ffffff", 0.16),
+    "--brand-200": mix(P, "#ffffff", 0.32),
+    "--brand-300": mix(P, "#ffffff", 0.55),
+    "--brand-400": mix(P, "#ffffff", 0.8),
+    "--brand-500": P,
+    "--brand-600": H,
+    "--brand-700": mix(H, "#000000", 0.8),
+    "--brand-900": mix(H, "#000000", 0.45),
+    "--hover-dark": mix(P, "#ffffff", 0.55),
+    "--hover-light": mix(P, "#ffffff", 0.16),
+    "--color-6": dark ? mix(P, "#0b1120", 0.18) : mix(P, "#ffffff", 0.07),
+    "--btn-bg": P,
+    "--btn-hover": H,
+    // the shared design system (sidebar, panels, Messages, Discover…)
+    "--pro-accent": P,
+    "--pro-accent-hover": H,
+    "--pro-accent-soft": dark ? `rgba(${r}, ${g}, ${b}, 0.16)` : mix(P, "#ffffff", 0.08),
+    "--pro-accent-text": dark ? mix(P, "#ffffff", 0.5) : mix(H, "#000000", 0.82),
+    ...(dark
+      ? DARK_SURFACES
+      : { ...LIGHT_SURFACES, "--pro-bg": mix(P, "#f6f7f9", 0.035) }),
+    "--off-white": dark ? DARK_SURFACES["--pro-bg"] : mix(P, "#f9f9f9", 0.03),
+  };
+};
+
+// Variables we set last time, so switching themes never leaves stale ones.
+let lastAppliedKeys = new Set();
+
 // Apply theme variables locally to container and globally to document
 export const applyThemeVars = (themeVars, container) => {
   // Apply to container if provided
@@ -323,9 +416,10 @@ export const applyThemeVars = (themeVars, container) => {
     });
   }
   // Always apply to document root for global cascade
-  Object.entries(themeVars).forEach(([k, v]) => {
-    document.documentElement.style.setProperty(k, v);
-  });
+  const root = document.documentElement;
+  lastAppliedKeys.forEach((k) => { if (!(k in themeVars)) root.style.removeProperty(k); });
+  Object.entries(themeVars).forEach(([k, v]) => root.style.setProperty(k, v));
+  lastAppliedKeys = new Set(Object.keys(themeVars));
 };
 
 const MAX_Z = 2147483647;
@@ -348,7 +442,7 @@ const ThemeDropdown = ({
 
     if (containerRef.current) {
       applyThemeVars(
-        THEMES[initialTheme]?.vars || THEMES.Default.vars,
+        themeVarsFor(initialTheme),
         containerRef.current
       );
     }
@@ -360,7 +454,7 @@ const ThemeDropdown = ({
       setCurrentTheme(externalTheme);
       if (containerRef.current) {
         applyThemeVars(
-          THEMES[externalTheme]?.vars || THEMES.Default.vars,
+          themeVarsFor(externalTheme),
           containerRef.current
         );
       }
@@ -400,7 +494,7 @@ const ThemeDropdown = ({
     setCurrentTheme(key);
     if (containerRef.current) {
       applyThemeVars(
-        THEMES[key]?.vars || THEMES.Default.vars,
+        themeVarsFor(key),
         containerRef.current
       );
     }

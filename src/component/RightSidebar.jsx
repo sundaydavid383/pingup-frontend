@@ -1,49 +1,31 @@
-// src/component/RightSidebar.jsx
+// src/component/RightSidebar.jsx — the right-hand panel on wide screens.
 import React from "react";
+import { Link } from "react-router-dom";
 import RecentMessages from "./RecentMessages";
-import RightSidebarSkeleton from "./skeleton/RightSidebarSkeleton";
-import "../styles/sponsor.css";
-const RightSidebar = ({ sponsors, loading }) => {
+import PeopleYouMayKnow from "./PeopleYouMayKnow";
+import { useSupportChat } from "../context/SupportChatContext";
+
+export const RightPanelContent = () => {
+  const { setSupportOpen } = useSupportChat();
   return (
-<aside className="
-  hidden lg:flex
-  w-[330px]
-  pt-2 p-4 ml-6 mr-1 
-">
-  <div className="fixed top-0 right-0 flex-col
-  w-[330px] shrink-0 gap-0
-  max-h-[98vh] overflow-y-auto
-  pt-2 p-4 ml-6 mr-1 no-scrollbar">
-
-      {/* Loading State */}
-      
-
-      {/* Sponsor Ad */}
-      { loading ? <RightSidebarSkeleton /> : sponsors && (
-        <a
-          href={sponsors.link}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="sponsor block mb-2 hover:scale-105 hover:shadow-lg transition-transform duration-300"
-        >
-          <h3 className="text-slate-900 font-semibold mb-2">{sponsors.title}</h3>
-
-          <img
-            src={sponsors.image}
-            alt={sponsors.brand}
-            className="w-full h-auto rounded-md mb-2 object-contain"
-          />
-
-          <p className="text-slate-600 font-medium px-2">{sponsors.brand}</p>
-          <p className="text-slate-600 text-[0.8rem] p-1">{sponsors.description}</p>
-        </a>
-      )}
-
-      {/* Recent Messages */}
-    <RecentMessages />
-      </div>
-    </aside>
+    <>
+      <PeopleYouMayKnow />
+      <RecentMessages />
+      <footer className="rs-foot">
+        <Link to="/about">About</Link> · <Link to="/community">Community</Link> ·{" "}
+        <button type="button" onClick={() => setSupportOpen(true)}>Help</button>
+        <div>© {new Date().getFullYear()} SpringsCircle</div>
+      </footer>
+    </>
   );
 };
+
+const RightSidebar = () => (
+  <aside className="rs" aria-label="Side panel">
+    <div className="rs-inner">
+      <RightPanelContent />
+    </div>
+  </aside>
+);
 
 export default RightSidebar;

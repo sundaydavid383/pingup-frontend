@@ -8,6 +8,7 @@ import {
   X,
   Loader2,
   Ban,
+  EyeOff,
 } from "lucide-react";
 
 const UserActionMenu = ({
@@ -17,6 +18,7 @@ const UserActionMenu = ({
   handleFollow,
   handleBlock,
   handleDeletePost, // ➕ add delete prop
+  handleNotInterested, // optional: feed-only "Not interested"
 }) => {
   const [showActionBar, setShowActionBar] = useState(false);
   const [loadingAction, setLoadingAction] = useState(null); // "follow" or "block" or "delete"
@@ -36,7 +38,8 @@ const UserActionMenu = ({
 const handleAction = async (type) => {
   try {
     setLoadingAction(type);
-    if (type === "follow") await handleFollow();
+    if (type === "notInterested" && handleNotInterested) await handleNotInterested();
+    else if (type === "follow") await handleFollow();
     else if (type === "block") await handleBlock();
     else if (type === "delete" && handleDeletePost) {
       setShowActionBar(false); // close menu first
@@ -72,6 +75,30 @@ const handleAction = async (type) => {
 "
 style={{ zIndex: 9999 }}
   >
+    {/* Not interested — teaches the feed */}
+    {!isOwnPost && handleNotInterested && (
+      <button
+        onClick={() => handleAction("notInterested")}
+        disabled={loadingAction === "notInterested"}
+        className="
+          group w-full flex items-center gap-3
+          px-4 py-3 text-sm font-medium
+          text-gray-800
+          transition-all duration-200
+          hover:bg-gray-100/70
+          active:scale-[0.98]
+          disabled:opacity-50 rounded-xl
+        "
+      >
+        {loadingAction === "notInterested" ? (
+          <Loader2 className="w-4 h-4 animate-spin text-[var(--primary)]" />
+        ) : (
+          <EyeOff className="w-4 h-4 text-[var(--primary)] group-hover:scale-110 transition" />
+        )}
+        <span>Not interested</span>
+      </button>
+    )}
+
     {/* Follow / Unfollow */}
     {!isOwnPost && (
       <button

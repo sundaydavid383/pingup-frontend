@@ -1,5 +1,7 @@
 // utils/flattenBible.js
 // Adapted for JSON like: [{ abbrev: "gn", chapters: [["verse1", "verse2"], ...] }]
+import { parseKjvVerse } from "./kjvText";
+
 export function flattenBible(bible) {
   const verses = [];
   const bookChapterMap = {};
@@ -19,11 +21,10 @@ export function flattenBible(bible) {
         const textRaw = chapterVerses[v];
         if (!textRaw || !textRaw.trim()) continue;
 
-        // Keep original text (important for Scripture Assistant quality)
-        let text = textRaw.trim();
-
-        // Remove structured annotations like {word:note}
-        text = text.replace(/\{[^}]*:[^}]*}/g, "").trim();
+        // Parse KJV markup: keep translator-supplied {words} (as italics),
+        // move {term: note} margin notes and «subscriptions» out of the text.
+        const { text, segments, notes, colophon } = parseKjvVerse(textRaw);
+        if (!text) continue;
 
         // Normalize for search
         const normalized = text
@@ -40,6 +41,9 @@ export function flattenBible(bible) {
           chapter: chapterNum,
           verse: verseNum,
           text,
+          segments,
+          notes,
+          colophon,
           tokens,              // ✅ THIS FIXES YOUR ERROR
         };
 

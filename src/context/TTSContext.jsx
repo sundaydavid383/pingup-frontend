@@ -32,8 +32,9 @@ export const TTSProvider = ({ children }) => {
     setIsProcessing(false);
   }, []);
 
-  // Check if voice input should be blocked
-  const shouldBlockVoice = speakingRef.current || processingRef.current;
+  // Check if voice input should be blocked. Derived from state so it updates on
+  // re-render; code that runs inside callbacks should read the refs instead.
+  const shouldBlockVoice = isSpeaking || isProcessing;
 
   // Listen for page unload to stop TTS
   useEffect(() => {

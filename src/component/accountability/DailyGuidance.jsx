@@ -548,8 +548,8 @@ const DailyGuidance = ({ user }) => {
         .dg-task-summary {
           display: flex;
           align-items: center;
-          background: rgba(59,92,203,0.04);
-          border: 1px solid rgba(59,92,203,0.1);
+          background: rgba(var(--primary-rgb),0.04);
+          border: 1px solid rgba(var(--primary-rgb),0.1);
           border-radius: 12px;
           overflow: hidden;
         }
@@ -578,7 +578,7 @@ const DailyGuidance = ({ user }) => {
         .dg-ts-divider {
           width: 1px;
           height: 36px;
-          background: rgba(59,92,203,0.1);
+          background: rgba(var(--primary-rgb),0.1);
           flex-shrink: 0;
         }
 
@@ -674,7 +674,7 @@ const DailyGuidance = ({ user }) => {
           line-height: 1.5;
           margin: 4px 0 0;
           padding: .5rem .7rem;
-          background: rgba(59,92,203,.04);
+          background: rgba(var(--primary-rgb),.04);
           border-radius: 8px;
           border: 1px solid var(--ob-mesh-1);
         }
@@ -691,11 +691,11 @@ const DailyGuidance = ({ user }) => {
           cursor: pointer;
           transition: var(--transition-default);
           background: var(--very-light-opaque-primary);
-          border: 1px solid rgba(59,92,203,0.18);
+          border: 1px solid rgba(var(--primary-rgb),0.18);
           color: var(--primary-color);
         }
         .dg-btn-plan:hover {
-          background: rgba(59,92,203,0.14);
+          background: rgba(var(--primary-rgb),0.14);
           transform: translateY(-1px);
         }
       `}</style>

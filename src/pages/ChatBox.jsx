@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { soundsEnabled } from "../utils/sounds";
 import { useMessageSeen } from '../../MessageSeenContext'; // Corrected import path
 import ProfileAvatar from "../component/shared/ProfileAvatar";
-import ThemeDropdown, { applyThemeVars, THEMES } from "../component/ThemeDropdown";
+import ThemeDropdown, { applyThemeVars, themeVarsFor } from "../component/ThemeDropdown";
 import "../component/themeDropdown.css";
 import './chatbox.css'
 import '../styles/chat-highlight.css'
@@ -86,7 +87,7 @@ const [messages, setMessages] = useState([]);
   const [selectedMedia, setSelectedMedia] = useState(null);
   const [showMediaViewer, setShowMediaViewer] = useState(false);
   const [showMediaDropdown, setShowMediaDropdown] = useState(false);
-  const { currentTheme, setCurrentTheme, THEME_KEY } = useTheme();
+  const { currentTheme, setCurrentTheme, getEffectiveTheme } = useTheme();
   const chatIdRef = useRef(null);
 
 // ✅ ADD THIS — keep ref in sync whenever chatId changes
@@ -160,10 +161,10 @@ useEffect(() => {
   // Apply saved theme on mount to restore on page refresh
   useEffect(() => {
     if (chatContainerRef.current) {
-      const savedTheme = localStorage.getItem(THEME_KEY) || "Default";
-      applyThemeVars(THEMES[savedTheme]?.vars || THEMES.Default.vars, chatContainerRef.current);
+      // Resolve "Match device" / light / dark to the real theme first.
+      applyThemeVars(themeVarsFor(getEffectiveTheme()), chatContainerRef.current);
     }
-  }, [THEME_KEY]);
+  }, [currentTheme, getEffectiveTheme]);
 
   const sendSound = useRef(new Audio("/sounds/send.mp3"));
   const receiveSound = useRef(new Audio("/sounds/receive.mp3"));
@@ -362,6 +363,8 @@ useEffect(() => {
     if (!chatId) return;
     setActiveChatId(chatId);
     clearUnreadForChat(chatId);
+    // Opening the chat clears its pending lock-screen notifications.
+    navigator.serviceWorker?.controller?.postMessage({ type: "CLEAR_CHAT_NOTIFICATIONS", chatId });
     return () => {
       setActiveChatId(null);
     };
@@ -571,8 +574,10 @@ useEffect(() => {
         if (isUserNearBottomRef.current) {
             requestAnimationFrame(() => scrollToBottom());
         }
-        receiveSound.current.currentTime = 0;
-        receiveSound.current.play().catch(() => {});
+        if (soundsEnabled()) {
+          receiveSound.current.currentTime = 0;
+          receiveSound.current.play().catch(() => {});
+        }
     };
 
 const handleTypingFrom = ({ from_user_id, chatId: typingChatId }) => {
@@ -802,8 +807,10 @@ try {
       removePendingMessage(userId, tempId);
       setImage(null); setAudioURL(null);
       setSending(false);
-      sendSound.current.currentTime = 0;
-      sendSound.current.play().catch(() => { }); // catch avoids console errors if autoplay blocked
+      if (soundsEnabled()) {
+        sendSound.current.currentTime = 0;
+        sendSound.current.play().catch(() => { }); // catch avoids console errors if autoplay blocked
+      }
 
       // optionally emit socket event if your backend expects it // 
       socket?.emit('sendMessage', serverMsg);
@@ -1073,7 +1080,6 @@ const handleBlockUser = async () => {
       toast.success(`${receiver?.username || 'User'} has been unblocked`, { id: "blockUser" });
       setShowMenu(false);
       setShowBlockConfirm(false);
-      window.location.reload();
     }
   } catch (err) {
     const isNetworkErr = !err?.response || err.code === 'ERR_NETWORK';
@@ -1388,7 +1394,7 @@ useEffect(() => {
               console.log("📋 Receiver Info:", receiver);
               if (receiver?._id) {
                 console.log("✅ Calling audio to:", receiver._id, receiver.name);
-                initiateAudioCall(receiver._id, receiver.name, receiver.profile_picture);
+                initiateAudioCall(receiver._id, receiver.name, receiver.profilePicUrl || receiver.profile_picture || null);
               } else {
                 console.error("❌ No receiver ID found!");
               }
@@ -1408,7 +1414,7 @@ useEffect(() => {
               console.log("📋 Receiver Info:", receiver);
               if (receiver?._id) {
                 console.log("✅ Calling video to:", receiver._id, receiver.name);
-                initiateVideoCall(receiver._id, receiver.name, receiver.profile_picture);
+                initiateVideoCall(receiver._id, receiver.name, receiver.profilePicUrl || receiver.profile_picture || null);
               } else {
                 console.error("❌ No receiver ID found!");
               }
@@ -1517,7 +1523,7 @@ useEffect(() => {
                     }}
                     className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-700 hover:bg-white/40 rounded-xl transition"
                   >
-                    <span className="w-2 h-2 rounded-full bg-purple-400" />
+                    <span className="w-2 h-2 rounded-full bg-blue-400" />
                     Search in Chat
                   </button>
 
@@ -1991,7 +1997,7 @@ const sidebarWidthRef = useRef(0);
 //                     ? '18px 18px 4px 18px'
 //                     : '18px 18px 18px 4px',
 //                   background: row.side === 'end'
-//                     ? 'rgba(48, 85, 209, 0.15)'   /* matches var(--primary) tint */
+//                     ? 'rgba(var(--primary-rgb), 0.15)'   /* matches var(--primary) tint */
 //                     : 'rgba(255, 255, 255, 0.85)', /* matches var(--white) bubbles */
 //                   boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
 //                 }}
@@ -2019,7 +2025,7 @@ const sidebarWidthRef = useRef(0);
 //               width: 180,
 //               height: 140,
 //               borderRadius: '14px 14px 4px 14px',
-//               background: 'rgba(48, 85, 209, 0.12)',
+//               background: 'rgba(var(--primary-rgb), 0.12)',
 //             }}
 //           />
 //         </div>
@@ -2198,7 +2204,7 @@ const sidebarWidthRef = useRef(0);
 //       }
 
 //       .skeleton-bubble.end {
-//         background: var(--primary, #3055d1);
+//         background: var(--primary, #2f5bd8);
 //         opacity: 0.15;
 //       }
 

@@ -64,8 +64,8 @@ export default function GlobalVoiceModal() {
 
       // Party gradient: primary-color → primary → color-5 → purple accent
       const grad = ctx.createLinearGradient(0, 0, canvas.width, 0);
-      grad.addColorStop(0,    "#3b5ccb");  // --primary-color
-      grad.addColorStop(0.4,  "#3055d1");  // --primary
+      grad.addColorStop(0,    "var(--primary)");  // --primary-color
+      grad.addColorStop(0.4,  "var(--primary)");  // --primary
       grad.addColorStop(0.75, "#8fd3f4");  // --color-5
       grad.addColorStop(1,    "#836df0");  // purple accent
 

@@ -291,8 +291,8 @@ const handlePrevStory = () => {
     try {
       const storyId = viewStory.id || viewStory._id;
       await axiosBase.delete(`/api/stories/${storyId}`);
+      setStories(prev => prev.filter(s => (s.id || s._id) !== storyId));
       setViewStory(null);
-      window.location.reload(); 
     } catch (err) {
       console.error("🚨 Delete failed:", err);
     }

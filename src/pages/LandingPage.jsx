@@ -1,48 +1,49 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import LandingNavbar from '../component/landing/LandingNavbar';
 import HeroSection from '../component/landing/HeroSection';
-import TrustStrip from '../component/landing/TrustStrip';
 import ProblemSection from '../component/landing/ProblemSection';
-import SolutionSection from '../component/landing/SolutionSection';
 import FeatureGrid from '../component/landing/FeatureGrid';
-import VoiceSearchShowcase from '../component/landing/VoiceSearchShowcase';
+import { VoiceSpotlight, ChatSpotlight, GrowthSpotlight } from '../component/landing/Spotlight';
 import HowItWorks from '../component/landing/HowItWorks';
 import CommunityPreview from '../component/landing/CommunityPreview';
-import ScriptureImpact from '../component/landing/ScriptureImpact';
-import FinalCTA from '../component/landing/LandingFooter';
+import FinalCTA from '../component/landing/FinalCTA';
 import LandingFooter from '../component/landing/Footer';
 import AuthModal from '../component/landing/AuthModal';
+import { scrollToSection } from '../component/landing/landingStyles';
 
 const LandingPage = () => {
   const [authMode, setAuthMode] = useState(null); // null | "login" | "signup"
+  const { hash } = useLocation();
 
-  const handleAuthClick = (tab = 'login') => {
-    setAuthMode(tab);
-  };
+  const openAuth = useCallback((tab = 'login') => setAuthMode(tab), []);
+  const closeAuth = useCallback(() => setAuthMode(null), []);
 
-  const handleCloseAuth = () => {
-    setAuthMode(null);
-  };
+  // Support links like "/#features" coming from other pages.
+  useEffect(() => {
+    if (!hash) return;
+    const id = hash.slice(1);
+    const t = setTimeout(() => scrollToSection(id), 60);
+    return () => clearTimeout(t);
+  }, [hash]);
 
   return (
-    <div className="bg-[var(--bg-main)] text-white">
-      <LandingNavbar onAuthClick={handleAuthClick} />
-      <HeroSection onAuthClick={handleAuthClick} />
-      <TrustStrip />
-      <ProblemSection />
-      <SolutionSection onAuthClick={handleAuthClick} />
-      <FeatureGrid />
-      <VoiceSearchShowcase onAuthClick={handleAuthClick} />
-      <HowItWorks />
-      <CommunityPreview />
-      <ScriptureImpact onAuthClick={handleAuthClick} />
-      <FinalCTA onAuthClick={handleAuthClick} />
+    <div className="min-h-screen bg-[var(--bg-main)] text-white overflow-x-clip">
+      <LandingNavbar onAuthClick={openAuth} />
+      <main>
+        <HeroSection onAuthClick={openAuth} />
+        <ProblemSection />
+        <FeatureGrid />
+        <VoiceSpotlight onAuthClick={openAuth} />
+        <ChatSpotlight />
+        <GrowthSpotlight />
+        <HowItWorks />
+        <CommunityPreview />
+        <FinalCTA onAuthClick={openAuth} />
+      </main>
       <LandingFooter />
 
-      {/* Auth Modal Overlay */}
-      {authMode && (
-        <AuthModal mode={authMode} onClose={handleCloseAuth} />
-      )}
+      {authMode && <AuthModal mode={authMode} onClose={closeAuth} />}
     </div>
   );
 };

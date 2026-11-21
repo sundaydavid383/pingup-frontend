@@ -95,7 +95,7 @@
     from 0deg,
     transparent                        0%,
     rgba(var(--primary-rgb), .07)     15%,
-    rgba(131, 109, 240, .055)         30%,
+    rgba(79, 120, 230, .055)         30%,
     rgba(143, 211, 244, .045)         45%,
     transparent                       58%,
     rgba(var(--primary-rgb), .05)     78%,
@@ -125,7 +125,7 @@
     90deg,
     var(--primary-color)       0%,
     var(--color-5)             38%,
-    rgba(131, 109, 240, 1)    68%,
+    rgba(79, 120, 230, 1)    68%,
     var(--primary-color)      100%
   );
   background-size: 200% 100%;
@@ -325,7 +325,7 @@
   background: conic-gradient(
     from 0deg,
     rgba(var(--primary-rgb), .1)    0%,
-    rgba(131, 109, 240, .075)      20%,
+    rgba(79, 120, 230, .075)      20%,
     rgba(143, 211, 244, .065)      40%,
     transparent                    55%,
     rgba(var(--primary-rgb), .07)  75%,
@@ -346,7 +346,7 @@
     90deg,
     var(--primary-color)       0%,
     var(--color-5)             38%,
-    rgba(131, 109, 240, 1)    68%,
+    rgba(79, 120, 230, 1)    68%,
     var(--primary-color)      100%
   );
   background-size: 200% 100%;

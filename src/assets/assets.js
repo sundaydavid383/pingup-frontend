@@ -113,7 +113,7 @@ const dummyStoriesData = [
     createdAt: new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString(),
     media_type: "video",
     media_url: "https://filesamples.com/samples/video/mp4/sample_640x360.mp4",
-    background_color: "#4f46e5",
+    background_color: "var(--primary-hover)",
     user: {
       full_name: "Sophia Martinez",
       username: "sophiamartinez",

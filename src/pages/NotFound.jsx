@@ -62,7 +62,7 @@ export default function NotFound() {
           className="text-5xl md:text-6xl font-black tracking-tight mb-4"
           style={{
             color: "var(--white)",
-            textShadow: "0 0 30px rgba(59,92,203,0.5)",
+            textShadow: "0 0 30px rgba(var(--primary-rgb),0.5)",
           }}
         >
           404
@@ -106,7 +106,7 @@ export default function NotFound() {
               background:
                 "linear-gradient(135deg, var(--primary-color), var(--hover-dark))",
               color: "var(--white)",
-              boxShadow: "0 10px 30px rgba(59,92,203,0.35)",
+              boxShadow: "0 10px 30px rgba(var(--primary-rgb),0.35)",
             }}
           >
             <ArrowLeft

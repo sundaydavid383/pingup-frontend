@@ -13,7 +13,7 @@
   border: 1px solid var(--input-border);
   box-shadow:
     0 1px 3px rgba(15, 23, 42, 0.06),
-    0 8px 32px rgba(59, 92, 203, 0.07);
+    0 8px 32px rgba(var(--primary-rgb), 0.07);
   overflow: hidden;
   margin-bottom: 24px;
   transition: box-shadow 0.25s ease, transform 0.25s ease;
@@ -22,7 +22,7 @@
   transform: translateY(-2px);
   box-shadow:
     0 2px 6px rgba(15, 23, 42, 0.08),
-    0 16px 48px rgba(59, 92, 203, 0.11);
+    0 16px 48px rgba(var(--primary-rgb), 0.11);
 }
 
 /* ── Header band (gradient) ─────────────────────────── */

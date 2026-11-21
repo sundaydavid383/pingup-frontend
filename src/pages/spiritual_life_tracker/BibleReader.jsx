@@ -1,21 +1,29 @@
 // BibleReader.jsx
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useLocation } from "react-router-dom";
 import bible from "../../data/en_kjv.json";
 import { flattenBible } from "../../utils/flattenBible";
 
-import { FaSearch, FaBook, FaRocketchat } from "react-icons/fa";
-import "./biblereader.css";
-import CustomSelect from "../../component/shared/CustomSelect";
 import axiosBase from "../../utils/axiosBase";
 import Verse from "../../component/shared/Verse"
 import Fuse from "fuse.js";
 import { useSwipeable } from "react-swipeable"; //
 import ChapterTTS from "../../component/shared/ChapterTTS";
 import BibleControls from "../../component/shared/BibleControls";
-import "../../styles/biblecontrols.css"
+import BibleNavigator, { sectionOf } from "../../component/shared/BibleNavigator";
+import "../../styles/biblecontrols.css";
+import "../../styles/bible.css";
+import "../../styles/bible-controls.css";
 import { useAuth } from "../../context/AuthContext";
-import { Sun, Moon } from "lucide-react";
+import { useTheme } from "../../context/ThemeContext";
+import {
+  Sun, Moon, Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, X, Type, Bookmark,
+} from "lucide-react";
+
+const OLD_TESTAMENT_BOOKS = 39;
+const TEXT_SCALES = [0.9, 1, 1.1, 1.2, 1.35, 1.5];
+const safeGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const safeSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
 
 // Map of short names or abbreviations to full book names
 const BOOK_FULL_NAMES = {
@@ -113,24 +121,54 @@ export default function BibleReader() {
   const [selectorsVisible, setSelectorsVisible] = useState(false);
   const selectorsRef = useRef(null);
   const [pendingHighlight, setPendingHighlight] = useState(null);
+  const selectedBookNameRef = useRef("");
+  useEffect(() => { selectedBookNameRef.current = selectedBookName; }, [selectedBookName]);
   const touchStartY = useRef(0);
   const controlsRef = useRef(null);
   const ttsRef = useRef(null);
   const verseOffsetsRef = useRef([]);
 
 
-  //bible theme 
-  const [theme, setTheme] = useState(
-    localStorage.getItem("bibleTheme") || "dark"
-  );
+  // ── Theme: always follows the app's light/dark mode ──
+  // ThemeContext writes data-theme="Dark" | "Default" | … on <html>.
+  const { setCurrentTheme } = useTheme() || {};
+  const readAppTheme = () =>
+    document.documentElement.getAttribute("data-theme") === "Dark" ? "dark" : "light";
+  const [theme, setTheme] = useState(readAppTheme);
 
   useEffect(() => {
-    localStorage.setItem("bibleTheme", theme);
-  }, [theme]);
+    const observer = new MutationObserver(() => setTheme(readAppTheme()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
 
+  // The reader's switch changes the app-wide theme, so both stay in sync.
   const toggleTheme = () => {
-    setTheme(prev => (prev === "dark" ? "light" : "dark"));
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    setCurrentTheme?.(next);
   };
+
+  // ── Reading comfort: text size ──
+  const [textScale, setTextScale] = useState(() => {
+    const saved = parseFloat(safeGet("bibleTextScale"));
+    return TEXT_SCALES.includes(saved) ? saved : 1.1;
+  });
+  const changeTextScale = (dir) => {
+    setTextScale((cur) => {
+      const i = TEXT_SCALES.indexOf(cur);
+      const next = TEXT_SCALES[Math.min(TEXT_SCALES.length - 1, Math.max(0, i + dir))];
+      safeSet("bibleTextScale", String(next));
+      return next;
+    });
+  };
+
+  const [homeVerses, setHomeVerses] = useState([]);
+  const [ttsState, setTtsState] = useState({ speaking: false, loading: false, index: -1 });
+  const [currentVerse, setCurrentVerse] = useState(1);
+  const [lastRead, setLastRead] = useState(() => {
+    try { return JSON.parse(safeGet("bibleLastRead") || "null"); } catch { return null; }
+  });
 
   const { book, chapter, verse } = useParams();
   const location = useLocation();
@@ -276,7 +314,10 @@ export default function BibleReader() {
       }
     };
 
-    setDisplayedVerses(displayThreeVerses());
+    const picks = displayThreeVerses();
+    setHomeVerses(picks);
+    // Don't replace a chapter the reader has already opened
+    setDisplayedVerses((cur) => (cur.length && cur[0]?.book && selectedBookNameRef.current ? cur : picks));
   }, [verseSeen]);
 
   // combining verses to create a chapter text
@@ -360,7 +401,7 @@ export default function BibleReader() {
 
   useEffect(() => {
     if (!allVerses.length) return;
-    if (!book || !chapter || !verse) return;
+    if (!book || !chapter) return;
 
     const normalizedBook = normalizeBookName(book);
 
@@ -425,6 +466,10 @@ export default function BibleReader() {
 
   const displayChapterVerses = (bookName, chapterNumber) => {
     setIsLoadingVerses(true);
+    const entry = { book: bookName, chapter: chapterNumber };
+    setLastRead(entry);
+    safeSet("bibleLastRead", JSON.stringify(entry));
+    setTimeout(() => document.querySelector(".br-chapter-head")?.scrollIntoView({ block: "start" }), 60);
 
     const chapterVerses = allVerses.filter(
       (v) => v.book === bookName && v.chapter === chapterNumber
@@ -514,6 +559,9 @@ export default function BibleReader() {
   useEffect(() => {
     const handleKey = (e) => {
       if (!selectedBookName) return;
+      // Arrow keys belong to text fields and sliders while they're focused
+      const t = e.target;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
 
       if (e.key === "ArrowRight") {
         navigateChapter("next");
@@ -653,200 +701,400 @@ export default function BibleReader() {
 
 
 
+  // Chapters per book, for the navigator
+  const chapterCounts = useMemo(() => {
+    const m = {};
+    for (const v of allVerses) if (!m[v.book] || v.chapter > m[v.book]) m[v.book] = v.chapter;
+    return m;
+  }, [allVerses]);
+
+  // Track which verse is at the top of the reading area (drives "Verse X of Y")
+  useEffect(() => {
+    if (!selectedBookName || hasSearched || isLoadingVerses) return;
+    setCurrentVerse(1);
+    const els = document.querySelectorAll(".br-text .br-verse");
+    if (!els.length) return;
+    const visible = new Map();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const n = Number(e.target.id.split("-").pop());
+          if (e.isIntersecting) visible.set(n, true);
+          else visible.delete(n);
+        }
+        if (visible.size) setCurrentVerse(Math.min(...visible.keys()));
+      },
+      { rootMargin: "-90px 0px -55% 0px", threshold: 0 }
+    );
+    els.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [selectedBookName, selectedChapterNumber, displayedVerses, hasSearched, isLoadingVerses]);
+
+  const jumpToVerse = (n) => {
+    const safeBookId = selectedBookName.replace(/\s+/g, "-").toLowerCase();
+    const el = document.getElementById(`v-${safeBookId}-${selectedChapterNumber}-${n}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("verse-highlight");
+    setTimeout(() => el.classList.remove("verse-highlight"), 1600);
+    setCurrentVerse(n);
+  };
+
+  // ── navigation helpers for the new layout ──
+  const openChapter = (bookName, chapterNumber) => {
+    window.speechSynthesis?.cancel();
+    exitSearchMode();
+    setSelectorsVisible(false);
+    setSelectedBookName(bookName);
+    setSelectedChapterNumber(chapterNumber);
+    displayChapterVerses(bookName, chapterNumber);
+  };
+
+  const goHome = () => {
+    window.speechSynthesis?.cancel();
+    exitSearchMode();
+    setSelectorsVisible(false);
+    setSelectedBookName("");
+    setDisplayedVerses(homeVerses);
+  };
+
+  const bookIndex = bookNames.indexOf(selectedBookName);
+  const testament = bookIndex === -1 ? "" : bookIndex < OLD_TESTAMENT_BOOKS ? "Old Testament" : "New Testament";
+  const isFirstChapter = bookIndex === 0 && selectedChapterNumber === 1;
+  const isLastChapter = bookIndex === bookNames.length - 1 && selectedChapterNumber === maximumChapterNumber;
+  const prevLabel = selectedChapterNumber > 1
+    ? `${selectedBookName} ${selectedChapterNumber - 1}`
+    : bookIndex > 0 ? bookNames[bookIndex - 1] : "";
+  const nextLabel = selectedChapterNumber < maximumChapterNumber
+    ? `${selectedBookName} ${selectedChapterNumber + 1}`
+    : bookIndex < bookNames.length - 1 ? `${bookNames[bookIndex + 1]} 1` : "";
+  const showingSearch = hasSearched;
+
+  const QUICK_STARTS = [
+    ["Genesis", 1, "In the beginning"],
+    ["Psalms", 23, "The Lord is my shepherd"],
+    ["Matthew", 5, "The Sermon on the Mount"],
+    ["John", 1, "The Word made flesh"],
+  ];
+
   return (
-    <div className={`bible-page`} data-theme={theme}>
+    <div className="bible-page br" data-theme={theme} style={{ "--br-scale": textScale }}>
+      {isSearching && (
+        <div className="br-loading" aria-hidden="true"><span /></div>
+      )}
 
-      <div className="bible-reader-container">
-        <div className="bible-reader-inner">
-          {/* Fixed Loading Bar at Top */}
-          {isSearching && (
-            <div className="fixed-loading">
-              <div className="search-loading-bar">
-                <div className="search-loading-progress"></div>
-              </div>
-            </div>
-          )}
+      {/* ── Header ── */}
+      <header className="br-header">
+        <div className="br-header-inner">
+          <button type="button" className="br-brand" onClick={goHome} title="Bible home">
+            <span className="br-brand-mark"><BookOpen /></span>
+            <span className="br-brand-text">
+              <strong>Holy Bible</strong>
+              <small>King James Version</small>
+            </span>
+          </button>
 
-          {/* --- Replace your fixed-header block with this --- */}
-          <div className="fixed-header">
-            <div className="header-inner">
-              {/* Left: Title */}
-              <h2 className="bible-title">
-                <span>Bible</span> <span>Reader</span>
-              </h2>
-
-              {/* Center: Chapter */}
-              {selectedBookName && (
-                <div className="chapter-center flex items-center gap-3">
-                  <span className="text-[var(--white)]">
-                    {selectedBookName} {selectedChapterNumber}
-                  </span>
-                </div>
-              )}
-
-              {/* Right: Search, Selectors & Theme Toggle */}
-              <div className="header-right flex items-center">
-                {/* Existing Search */}
-                <div className="search-container" ref={searchRef}>
-                  <FaSearch
-                    className="search-toggle-icon"
-                    onClick={() => setSearchVisible(prev => !prev)}
-                  />
-                  {searchVisible && (
-                    <div className="search-dropdown">
-                      {/* Loading bar */}
-                      {isSearching && (
-                        <div className="search-loading-bar" style={{ marginBottom: '0.5rem' }}>
-                          <div className="search-loading-progress"></div>
-                        </div>
-                      )}
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search scripture, book, or phrase"
-                        className="bible-search-input"
-                        onKeyDown={(e) => e.key === 'Enter' && handleSearchClick()}
-                      />
-                      <button onClick={handleSearchClick} disabled={isSearching}>
-                        {isSearching ? 'Searching...' : 'Search'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Book/Chapter Selectors */}
-                <div className="selectors-container" ref={selectorsRef}>
-                  <FaBook
-                    className="selectors-toggle-icon"
-                    onClick={() => setSelectorsVisible(prev => !prev)}
-                  />
-                  {selectorsVisible && (
-                    <div className="selectors-dropdown">
-                      <CustomSelect
-                        options={bookNames}
-                        value={selectedBookName}
-                        onChange={handleBookSelection}
-                        placeholder="Book"
-                      />
-                      {selectedBookName && (
-                        <CustomSelect
-                          options={Array.from({ length: maximumChapterNumber }, (_, i) => i + 1)}
-                          value={selectedChapterNumber}
-                          onChange={handleChapterSelection}
-                          placeholder="Chapter"
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Theme Switch */}
-                <div
-                  className={`theme-switch ${theme === "dark" ? "dark" : ""}`}
-                  onClick={toggleTheme}
-                  title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-                >
-                  <div className="theme-toggle-circle">
-                    {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-
-
-
-          {isReadingChapter && <>
-            <ChapterTTS
-              ref={ttsRef}
-              text={buildChapterText()}
-              speed={ttsSpeed}
-              progress={progress}
-              setProgress={setProgress}
-              verseOffsetsRef={verseOffsetsRef}
-            />
-
-            <BibleControls
-              ttsSpeed={ttsSpeed}
-              setTtsSpeed={setTtsSpeed}
-              progress={progress}
-              setProgress={setProgress}
-              ttsRef={ttsRef}
-              isVisible={controlsVisible}
-            />
-          </>}
-
-          <div
-            className="verses-container"
-            onMouseEnter={handleVersesMouseMove}
-            onMouseMove={handleVersesMouseMove}
-            onMouseLeave={handleVersesMouseLeave}
-            onTouchStart={handleVersesTouchStart}
-            onTouchEnd={(e) => {
-              if (!selectedBookName) return;
-              const touch = e.changedTouches[0];
-              const diffX = touchStartX.current - touch.clientX;
-              const diffY = touchStartY.current - touch.clientY;
-
-              // Only consider horizontal swipe if horizontal movement is bigger than vertical
-              if (Math.abs(diffX) > 50 && Math.abs(diffX) > Math.abs(diffY)) {
-                if (diffX > 0) navigateChapter("next");
-                else navigateChapter("prev");
-              }
-            }}
-
-          >
-            {isLoadingVerses ? (
-              <div className="verse-skeleton-wrapper">
-                {[1, 2, 3, 5, 6, 7, 8].map((i) => (
-                  <div key={i} className="verse-skeleton">
-                    <div className="skeleton-line short"></div>
-                    <div className="skeleton-line"></div>
-                    <div className="skeleton-line"></div>
-                  </div>
-                ))}
-              </div>
-            ) : searchResults.length > 0 && hasSearched ? (
-              // Search results (Verse component styling preserved)
-              searchResults.map((v, index) => (
-                <Verse
-                  key={`${v.book}-${v.chapter}-${v.verse}-search-${index}`}
-                  verse={v}
-                  isChapterVerse={false}
-                  handleVerseSeen={handleVerseSeen}
+          {/* Book & chapter picker */}
+          <div className="br-pop-wrap br-picker" ref={selectorsRef}>
+            <button
+              type="button"
+              className="br-ref-btn"
+              onClick={() => { setSelectorsVisible((v) => !v); setSearchVisible(false); }}
+              aria-expanded={selectorsVisible}
+            >
+              <span className="br-ref-text">
+                {selectedBookName ? `${selectedBookName} ${selectedChapterNumber}` : "Choose a book"}
+              </span>
+              <ChevronDown className={selectorsVisible ? "rotate-180" : ""} />
+            </button>
+            {selectorsVisible && (
+              <div className="br-pop br-pop--center br-pop--nav">
+                <BibleNavigator
+                  bookNames={bookNames}
+                  chapterCounts={chapterCounts}
+                  currentBook={selectedBookName}
+                  currentChapter={selectedChapterNumber}
+                  onSelect={(b, c) => openChapter(b, c)}
+                  onClose={() => setSelectorsVisible(false)}
                 />
-              ))
-            ) : hasSearched && !isSearching ? (
-              // No search results message
-              <p className="text-gray-400 text-center py-8">
-                No results found for "{searchQuery}"
-              </p>
-            ) : displayedVerses.length > 0 ? (
-              // Normal chapter / random verses
-              displayedVerses.map((v, index) => (
-                <Verse
-                  key={
-                    isReadingChapter
-                      ? `${v.book}-${v.chapter}-${v.verse}`
-                      : `${v.book}-${v.chapter}-${v.verse}-${index}`
-                  }
-                  verse={v}
-                  isChapterVerse={isReadingChapter}
-                  handleVerseSeen={handleVerseSeen}
-                />
-              ))
-            ) : (
-              <p className="text-gray-400 text-center py-8">No verses to display</p>
+              </div>
             )}
           </div>
 
-        </div>
+          <div className="br-tools">
+            {/* Search */}
+            <div className="br-pop-wrap" ref={searchRef}>
+              <button
+                type="button"
+                className={`br-icon-btn ${searchVisible ? "is-active" : ""}`}
+                onClick={() => { setSearchVisible((v) => !v); setSelectorsVisible(false); }}
+                aria-label="Search the Bible"
+                title="Search"
+              >
+                <Search />
+              </button>
+              {searchVisible && (
+                <div className="br-pop br-pop--right br-search">
+                  <div className="br-pop-label">Search the Bible</div>
+                  <div className="br-search-row">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="A word, phrase or book"
+                      className="br-input"
+                      onKeyDown={(e) => e.key === "Enter" && handleSearchClick()}
+                    />
+                    <button type="button" className="br-btn br-btn--primary" onClick={handleSearchClick} disabled={isSearching}>
+                      {isSearching ? "Searching…" : "Search"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
-      </div>
+            {/* Text size */}
+            <div className="br-size" role="group" aria-label="Text size">
+              <button
+                type="button"
+                className="br-icon-btn br-size-btn"
+                onClick={() => changeTextScale(-1)}
+                disabled={textScale === TEXT_SCALES[0]}
+                aria-label="Smaller text"
+                title="Smaller text"
+              >
+                <Type className="br-type-sm" />
+              </button>
+              <button
+                type="button"
+                className="br-icon-btn br-size-btn"
+                onClick={() => changeTextScale(1)}
+                disabled={textScale === TEXT_SCALES[TEXT_SCALES.length - 1]}
+                aria-label="Larger text"
+                title="Larger text"
+              >
+                <Type />
+              </button>
+            </div>
+
+            {/* Theme */}
+            <button
+              type="button"
+              className="br-icon-btn"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
+            >
+              {theme === "dark" ? <Sun /> : <Moon />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* ── Reading area ── */}
+      <main
+        className="verses-container br-main"
+        onMouseEnter={handleVersesMouseMove}
+        onMouseMove={handleVersesMouseMove}
+        onMouseLeave={handleVersesMouseLeave}
+        onTouchStart={(e) => {
+          touchStartX.current = e.touches[0].clientX;
+          touchStartY.current = e.touches[0].clientY;
+          handleVersesTouchStart();
+        }}
+        onTouchEnd={(e) => {
+          if (!selectedBookName || showingSearch) return;
+          const touch = e.changedTouches[0];
+          const diffX = touchStartX.current - touch.clientX;
+          const diffY = touchStartY.current - touch.clientY;
+          if (Math.abs(diffX) > 60 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
+            navigateChapter(diffX > 0 ? "next" : "prev");
+          }
+        }}
+      >
+        {showingSearch ? (
+          /* Search results */
+          <section>
+            <div className="br-section-head">
+              <div>
+                <div className="br-eyebrow">Search</div>
+                <h1 className="br-section-title">
+                  {isSearching
+                    ? "Searching…"
+                    : `${searchResults.length} result${searchResults.length === 1 ? "" : "s"} for “${searchQuery}”`}
+                </h1>
+              </div>
+              <button type="button" className="br-btn br-btn--ghost" onClick={exitSearchMode}>
+                <X /> Clear
+              </button>
+            </div>
+            {!isSearching && searchResults.length === 0 ? (
+              <div className="br-empty">
+                No verses matched. Try fewer words or a different spelling, for example “shepherd” or “love one another”.
+              </div>
+            ) : (
+              <div className="br-card-list">
+                {searchResults.map((v, index) => (
+                  <Verse
+                    key={`${v.book}-${v.chapter}-${v.verse}-search-${index}`}
+                    verse={v}
+                    isChapterVerse={false}
+                    handleVerseSeen={handleVerseSeen}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        ) : isReadingChapter ? (
+          /* Chapter */
+          <article className="br-chapter">
+            <div className="br-chapter-head">
+              {testament && (
+                <div className="br-eyebrow">
+                  {testament}
+                  <span className="br-eyebrow-sep">·</span>
+                  {sectionOf(bookNames, selectedBookName)}
+                </div>
+              )}
+              <h1 className="br-book-title">{selectedBookName}</h1>
+              <div className="br-chapter-sub">Chapter {selectedChapterNumber}</div>
+              <div className="br-listen">
+                <ChapterTTS
+                  ref={ttsRef}
+                  text={buildChapterText()}
+                  speed={ttsSpeed}
+                  progress={progress}
+                  setProgress={setProgress}
+                  verseOffsetsRef={verseOffsetsRef}
+                  onStateChange={setTtsState}
+                />
+                <span className="br-listen-label">
+                  {ttsState.speaking ? "Reading aloud…" : "Listen to this chapter"}
+                </span>
+              </div>
+            </div>
+
+            {isLoadingVerses ? (
+              <div className="br-skeleton" aria-hidden="true">
+                {[92, 100, 84, 96, 70, 100, 88].map((w, i) => (
+                  <span key={i} style={{ width: `${w}%` }} />
+                ))}
+              </div>
+            ) : (
+              <div className="br-text">
+                {displayedVerses.map((v) => (
+                  <Verse
+                    key={`${v.book}-${v.chapter}-${v.verse}`}
+                    verse={v}
+                    isChapterVerse
+                    handleVerseSeen={handleVerseSeen}
+                  />
+                ))}
+              </div>
+            )}
+
+            <nav className="br-chapter-nav" aria-label="Chapter navigation">
+              <button
+                type="button"
+                className="br-nav-btn"
+                onClick={() => navigateChapter("prev")}
+                disabled={isFirstChapter}
+              >
+                <ChevronLeft />
+                <span>
+                  <small>Previous</small>
+                  {prevLabel || "—"}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="br-nav-btn br-nav-btn--next"
+                onClick={() => navigateChapter("next")}
+                disabled={isLastChapter}
+              >
+                <span>
+                  <small>Next</small>
+                  {nextLabel || "—"}
+                </span>
+                <ChevronRight />
+              </button>
+            </nav>
+          </article>
+        ) : (
+          /* Home */
+          <section>
+            <div className="br-section-head">
+              <div>
+                <div className="br-eyebrow">Today</div>
+                <h1 className="br-section-title">
+                  {verseSeen?.length ? "Verses you keep returning to" : "A few verses to begin with"}
+                </h1>
+              </div>
+            </div>
+
+            <div className="br-quick">
+              {lastRead?.book && (
+                <button
+                  type="button"
+                  className="br-quick-btn br-quick-btn--primary"
+                  onClick={() => openChapter(lastRead.book, lastRead.chapter)}
+                >
+                  <Bookmark />
+                  <span>
+                    <small>Continue reading</small>
+                    {lastRead.book} {lastRead.chapter}
+                  </span>
+                </button>
+              )}
+              {QUICK_STARTS.map(([b, c, hint]) => (
+                <button key={b + c} type="button" className="br-quick-btn" onClick={() => openChapter(b, c)}>
+                  <span>
+                    <small>{hint}</small>
+                    {b} {c}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            {displayedVerses.length > 0 ? (
+              <div className="br-card-list">
+                {displayedVerses.map((v, index) => (
+                  <Verse
+                    key={`${v.book}-${v.chapter}-${v.verse}-${index}`}
+                    verse={v}
+                    isChapterVerse={false}
+                    handleVerseSeen={handleVerseSeen}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="br-empty">Loading verses…</div>
+            )}
+          </section>
+        )}
+      </main>
+
+      {isReadingChapter && !showingSearch && (
+        <BibleControls
+          bookName={selectedBookName}
+          chapter={selectedChapterNumber}
+          bookNames={bookNames}
+          chapterCounts={chapterCounts}
+          onSelectChapter={openChapter}
+          onPrev={() => navigateChapter("prev")}
+          onNext={() => navigateChapter("next")}
+          prevLabel={isFirstChapter ? "" : prevLabel}
+          nextLabel={isLastChapter ? "" : nextLabel}
+          ttsRef={ttsRef}
+          ttsState={ttsState}
+          ttsSpeed={ttsSpeed}
+          setTtsSpeed={setTtsSpeed}
+          verseCount={displayedVerses.length}
+          currentVerse={currentVerse}
+          onJumpToVerse={jumpToVerse}
+        />
+      )}
     </div>
   );
-
-
 }

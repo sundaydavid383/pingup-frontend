@@ -8,7 +8,6 @@ import { usePipModal } from "../context/PipModalContext";
 import ProfileAvatar from "./shared/ProfileAvatar";
 import RecentMessagesSkeleton from "./skeleton/RecentMessagesSkeleton";
 import { useMessageSeen } from "../../MessageSeenContext";
-import "../styles/recentmessages.css";
 
 const RecentMessages = () => {
   const [connections, setConnections] = useState([]);
@@ -26,34 +25,6 @@ const RecentMessages = () => {
 const { conversations, unreadCountsMap, clearUnreadForChat } = useMessageSeen();
   const { user } = useAuth();
   const { socket, onlineUsers } = useSocket();
-
-  // Read-more state for recent messages
-  const [expandedMessages, setExpandedMessages] = useState(new Set());
-  const CHARACTER_THRESHOLD = 100;
-
-  const toggleMessageExpansion = (messageId) => {
-    setExpandedMessages((prev) => {
-      const newSet = new Set(prev);
-      if (newSet.has(messageId)) {
-        newSet.delete(messageId);
-      } else {
-        newSet.add(messageId);
-      }
-      return newSet;
-    });
-  };
-
-  const getDisplayText = (text, messageId) => {
-    if (!text || text.length <= CHARACTER_THRESHOLD) return text;
-    if (expandedMessages.has(messageId)) return text;
-    const truncated = text.substring(0, CHARACTER_THRESHOLD);
-    const lastSpace = truncated.lastIndexOf(' ');
-    return (lastSpace > -1 ? truncated.substring(0, lastSpace) : truncated) + '...';
-  };
-
-  const shouldShowReadMore = (text) => {
-    return text && text.length > CHARACTER_THRESHOLD;
-  };
 
   // Fetch chat history when clicking on a user
   const fetchChatHistory = useCallback(async (userId) => {
@@ -177,137 +148,62 @@ const sortedConnections = React.useMemo(() => {
 
   return arr; // keep metadata attached for use in render
 }, [connections, lastMessages, conversations, unreadCountsMap]);
-return (
-    <>
-      <div className="rm-root">
+const previewOf = (last) => {
+    if (!last) return <span style={{ fontStyle: "italic" }}>Say hello</span>;
+    if (last.type === "image") return <><ImageIcon size={13} /><span>Photo</span></>;
+    if (last.type === "audio") return <><Mic size={13} /><span>Voice message</span></>;
+    if (last.type === "file") return <><FileText size={13} /><span>Document</span></>;
+    return <span>{last.text}</span>;
+  };
+  const timeOf = (d) => {
+    if (!d) return "";
+    const m = moment(d);
+    return m.isSame(moment(), "day") ? m.format("h:mm A") : m.isSame(moment(), "year") ? m.format("MMM D") : m.format("MMM D, YYYY");
+  };
 
-        {/* Header */}
-        <div className="rm-header">
-          <span className="rm-title">
-            <span className="rm-title-pulse" />
-            Recent Messages
-          </span>
-        </div>
-        <hr className="rm-header-rule" />
-
-        {/* List */}
-        <div className="rm-list">
-          {loading ? (
-            <RecentMessagesSkeleton />
-          ) : connections.length === 0 ? (
-            <div className="rm-empty">
-              <span className="rm-empty-icon">💬</span>
-              <p className="rm-empty-text">No messages yet</p>
-            </div>
-          ) : (
-            sortedConnections.map(({ usr, convoId, unread }, index) => {
-              const last = lastMessages[usr._id];
-
-              const firstUnreadIndex = sortedConnections.findIndex(
-                (item) => item.unread > 0
-              );
-              const isFirstUnread = unread > 0 && index === firstUnreadIndex;
-
-              return (
-                <React.Fragment key={usr._id}>
-                  {/* Unread divider label — only before the first unread */}
-                  {isFirstUnread && (
-                    <div className="rm-unread-label">Unread</div>
-                  )}
-
-                  <div
-                    onClick={() => handleUserClick(usr)}
-                    className={`rm-row ${isFirstUnread ? "rm-row--unread" : ""}`}
-                  >
-                    {/* Avatar */}
-                    <div className="rm-avatar-wrap" style={{ position: "relative" }}>
-                      <ProfileAvatar user={usr} size={40} />
-                      {onlineUsers.has(usr._id?.toString()) && (
-                        <span
-                          className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"
-                          style={{ zIndex: 2 }}
-                        />
-                      )}
-                    </div>
-                                        {/* Content */}
-                    <div className="rm-content">
-
-                      {/* Top: username + time */}
-                      <div className="rm-top-row">
-                        <span className="rm-username">@{usr.username}</span>
-                        {last && (
-                          <span className="rm-time">
-                            {moment(last.createdAt).format("h:mm A")}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Bottom: preview + badge */}
-                      <div className="rm-bottom-row">
-                        <span className="rm-preview">
-                          {!last && (
-                            <span className="rm-preview-text" style={{ fontStyle: "italic", opacity: 0.6 }}>
-                              Click to chat
-                            </span>
-                          )}
-
-                          {last?.type === "text" && (
-                            <span className="flex flex-col w-full min-w-0">
-                              <span className="rm-preview-text">
-                                {getDisplayText(last.text, last._id)}
-                              </span>
-                              {shouldShowReadMore(last.text) && (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleMessageExpansion(last._id);
-                                  }}
-                                  className="rm-read-more"
-                                >
-                                  {expandedMessages.has(last._id) ? "Less ↑" : "More ↓"}
-                                </button>
-                              )}
-                            </span>
-                          )}
-
-                          {last?.type === "image" && (
-                            <>
-                              <ImageIcon size={12} className="rm-preview-icon" />
-                              <span className="rm-preview-text">Photo</span>
-                            </>
-                          )}
-
-                          {last?.type === "audio" && (
-                            <>
-                              <Mic size={12} className="rm-preview-icon" />
-                              <span className="rm-preview-text">Voice message</span>
-                            </>
-                          )}
-
-                          {last?.type === "file" && (
-                            <>
-                              <FileText size={12} className="rm-preview-icon" />
-                              <span className="rm-preview-text">Document</span>
-                            </>
-                          )}
-                        </span>
-
-                        {unread > 0 && (
-                          <span className={`rm-badge ${isFirstUnread ? "rm-badge--unread" : "rm-badge--normal"}`}>
-                            {unread}
-                          </span>
-                        )}
-                      </div>
-
-                    </div>
-                  </div>
-                </React.Fragment>
-              );
-            })
-          )}
-        </div>
+  return (
+    <section className="rs-card" aria-label="Recent messages">
+      <div className="rs-card-head">
+        <h2 className="rs-card-title">Recent messages</h2>
       </div>
-    </>
+
+      {loading ? (
+        <div className="rm2-list"><RecentMessagesSkeleton /></div>
+      ) : connections.length === 0 ? (
+        <p className="rm2-empty">No conversations yet. Connect with someone to start chatting.</p>
+      ) : (
+        <div className="rm2-list">
+          {sortedConnections.slice(0, 8).map(({ usr, unread }) => {
+            const last = lastMessages[usr._id];
+            return (
+              <div
+                key={usr._id}
+                className={`rm2-row ${unread > 0 ? "is-unread" : ""}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => handleUserClick(usr)}
+                onKeyDown={(e) => e.key === "Enter" && handleUserClick(usr)}
+              >
+                <div className="rm2-avatar">
+                  <ProfileAvatar user={usr} size={40} />
+                  {onlineUsers.has(usr._id?.toString()) && <span className="pro-online" />}
+                </div>
+                <div className="rm2-text">
+                  <div className="rm2-top">
+                    <span className="rm2-name">{usr.name || `@${usr.username}`}</span>
+                    {last && <span className="rm2-time">{timeOf(last.createdAt)}</span>}
+                  </div>
+                  <div className="rm2-bottom">
+                    <span className="rm2-preview">{previewOf(last)}</span>
+                    {unread > 0 && <span className="pro-badge">{unread > 99 ? "99+" : unread}</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 };
 

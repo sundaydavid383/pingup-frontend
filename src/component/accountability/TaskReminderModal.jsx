@@ -14,8 +14,8 @@ export const TRUSTED_CONNECTIONS = [
     role: 'Accountability Partner',
     avatar: null,
     initials: 'AM',
-    color: '#3b5ccb',
-    colorBg: 'rgba(59,92,203,0.12)',
+    color: 'var(--primary)',
+    colorBg: 'rgba(var(--primary-rgb),0.12)',
     phone: '+234 801 234 5678',
     notified: false,
   },
@@ -36,8 +36,8 @@ export const TRUSTED_CONNECTIONS = [
     role: 'Close Friend',
     avatar: null,
     initials: 'CE',
-    color: '#8b5cf6',
-    colorBg: 'rgba(139,92,246,0.12)',
+    color: 'var(--brand-400)',
+    colorBg: 'rgba(79,120,230,0.12)',
     phone: '+234 803 456 7890',
     notified: false,
   },
@@ -64,7 +64,7 @@ const ENCOURAGEMENTS = {
     message: "Distractions happen to everyone. Close one tab, silence your phone for 10 minutes, and jump back in. You\'re closer than you think.",
     cta: 'Focus for 10 mins',
     icon: FiZap,
-    color: '#3b5ccb',
+    color: 'var(--primary)',
   },
   tired: {
     message: 'Your body is talking. Take a 5-minute break, drink some water, then come back. Rest is not quitting — it\'s refuelling.',
@@ -76,13 +76,13 @@ const ENCOURAGEMENTS = {
     message: 'Being stuck means you\'re thinking deeply. Write down what\'s blocking you — sometimes naming it breaks it open.',
     cta: 'Write it out',
     icon: FiZap,
-    color: '#8b5cf6',
+    color: 'var(--brand-400)',
   },
   forgot: {
     message: "No worries — now you know. Set a reminder, jump in immediately, and make up for the time. Done late is still done.",
     cta: 'Start right now',
     icon: FiCheck,
-    color: '#3b5ccb',
+    color: 'var(--primary)',
   },
   lazy: null, // triggers accountability flow
 };
@@ -242,7 +242,7 @@ const TaskReminderModal = ({
           {/* ── STEP: ENCOURAGEMENT ── */}
           {step === 'encourage' && encouragement && (
             <motion.div key="encourage" className="trm-step" {...fadeSlide}>
-              <div className="trm-enc-icon" style={{ color: encouragement.color, background: `${encouragement.color}18` }}>
+              <div className="trm-enc-icon" style={{ color: encouragement.color, background: `color-mix(in srgb, ${encouragement.color} 10%, transparent)` }}>
                 <encouragement.icon size={22} />
               </div>
               <p className="trm-feeling-tag">{feelingMeta?.emoji} {feelingMeta?.label}</p>
@@ -414,7 +414,7 @@ const TaskReminderModal = ({
           position: absolute;
           inset: 0;
           border-radius: 50%;
-          background: rgba(59,92,203,.1);
+          background: rgba(var(--primary-rgb),.1);
           animation: bell-pulse 2s ease-in-out infinite;
         }
         .trm-bell-icon {
@@ -670,7 +670,7 @@ const TaskReminderModal = ({
         .trm-sent-icon {
           width: 68px; height: 68px;
           border-radius: 50%;
-          background: rgba(59,92,203,.1);
+          background: rgba(var(--primary-rgb),.1);
           color: var(--primary-color);
           display: flex; align-items: center; justify-content: center;
         }

@@ -63,8 +63,8 @@ const MessageOptionsDropdown = ({
           borderRadius: "24px",
           overflow: "hidden",
           background: "rgba(255,255,255,0.98)",
-          boxShadow: "0 32px 64px rgba(26,41,74,0.30), 0 2px 12px rgba(48,85,209,0.12)",
-          border: "1px solid rgba(59,92,203,0.12)",
+          boxShadow: "0 32px 64px rgba(26,41,74,0.30), 0 2px 12px rgba(var(--primary-rgb),0.12)",
+          border: "1px solid rgba(var(--primary-rgb),0.12)",
           animation: "moSlideUp 0.22s cubic-bezier(0.34,1.56,0.64,1) both",
         }}
       >
@@ -88,7 +88,7 @@ const MessageOptionsDropdown = ({
           .mo-cancel-row {
             display: flex; align-items: center; justify-content: center; gap: 8px;
             margin: 4px 12px 14px; padding: 13px 16px; cursor: pointer;
-            border-radius: 14px; border: 1px solid rgba(59,92,203,0.14);
+            border-radius: 14px; border: 1px solid rgba(var(--primary-rgb),0.14);
             background: var(--ob-surface, #f4f6fd);
             transition: background 0.15s ease;
           }
@@ -99,7 +99,7 @@ const MessageOptionsDropdown = ({
         {/* Header */}
         <div style={{
           padding: "20px 20px 16px",
-          background: "linear-gradient(135deg, var(--primary, #3055d1) 0%, var(--secondary, #1a294a) 100%)",
+          background: "linear-gradient(135deg, var(--primary, #2f5bd8) 0%, var(--secondary, #1a294a) 100%)",
           display: "flex", alignItems: "center", gap: "13px",
         }}>
           <div style={{
@@ -124,7 +124,7 @@ const MessageOptionsDropdown = ({
           {/* Reply */}
           <div className="mo-row" onClick={handleReply}>
             <div className="mo-icon" style={{ background: "var(--ob-surface-2, #edf0fb)" }}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--primary,#3055d1)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--primary,#2f5bd8)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>
               </svg>
             </div>
@@ -137,7 +137,7 @@ const MessageOptionsDropdown = ({
           {/* Copy */}
           <div className="mo-row" onClick={handleCopy}>
             <div className="mo-icon" style={{ background: "var(--ob-surface, #f4f6fd)" }}>
-              <Copy size={17} color="var(--primary,#3055d1)" />
+              <Copy size={17} color="var(--primary,#2f5bd8)" />
             </div>
             <div>
               <p style={{ fontSize: 14, fontWeight: 600, color: "var(--secondary,#1a294a)", margin: 0 }}>Copy text</p>
@@ -146,7 +146,7 @@ const MessageOptionsDropdown = ({
           </div>
 
           {/* Divider */}
-          <div style={{ height: 1, background: "rgba(59,92,203,0.08)", margin: "8px 16px" }} />
+          <div style={{ height: 1, background: "rgba(var(--primary-rgb),0.08)", margin: "8px 16px" }} />
 
           {/* Delete for me */}
           <div className="mo-row" onClick={handleDeleteForMe}>
@@ -175,8 +175,8 @@ const MessageOptionsDropdown = ({
 
         {/* Cancel */}
         <div className="mo-cancel-row" onClick={onClose}>
-          <X size={15} color="var(--primary,#3055d1)" />
-          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--primary,#3055d1)" }}>Cancel</span>
+          <X size={15} color="var(--primary,#2f5bd8)" />
+          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--primary,#2f5bd8)" }}>Cancel</span>
         </div>
       </div>
     </>

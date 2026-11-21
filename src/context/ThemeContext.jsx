@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 // Import the theme data and helper from your component file
-import { THEMES, applyThemeVars } from "../component/ThemeDropdown"; 
+import { THEMES, applyThemeVars, themeVarsFor, themeMode } from "../component/ThemeDropdown";
 
 const ThemeContext = createContext();
 const THEME_KEY = "chat_theme_pref";
@@ -25,15 +25,25 @@ const getSystemTheme = () => {
   return 'Default';
 };
 
-// Get effective theme based on current setting
+// Get effective theme based on current setting. Every theme in THEMES is
+// valid (the old map only knew five, so e.g. "Purple" silently became Light).
 const getEffectiveTheme = (themeSetting) => {
-  if (themeSetting === 'system') {
-    return getSystemTheme();
-  }
+  if (themeSetting === 'system') return getSystemTheme();
+  if (THEMES[themeSetting]) return themeSetting;
   return themeMap[themeSetting] || 'Default';
 };
 
+const FONT_KEY = "sc_font_size";
+export const FONT_SCALE = { small: "14px", medium: "16px", large: "17.5px", xlarge: "19px" };
+
 export const ThemeProvider = ({ children }) => {
+  // Text size scales every rem-based size in the app (Tailwind uses rem).
+  const [fontSize, setFontSize] = useState(() => localStorage.getItem(FONT_KEY) || "medium");
+  useEffect(() => {
+    localStorage.setItem(FONT_KEY, fontSize);
+    document.documentElement.style.fontSize = FONT_SCALE[fontSize] || FONT_SCALE.medium;
+  }, [fontSize]);
+
   const [currentTheme, setCurrentTheme] = useState(() => {
     // Check localStorage first
     const stored = localStorage.getItem(THEME_KEY);
@@ -45,14 +55,19 @@ export const ThemeProvider = ({ children }) => {
   // Apply theme with transition to avoid flash
   const applyTheme = useCallback((themeKey) => {
     const effectiveTheme = getEffectiveTheme(themeKey);
-    const themeData = THEMES[effectiveTheme] || THEMES.Default;
-    
     // Add transition class before applying theme
     document.documentElement.classList.add('theme-transitioning');
-    
-    applyThemeVars(themeData.vars, document.documentElement);
+
+    // The full token set: accent scale + light/dark surfaces for the whole app.
+    applyThemeVars(themeVarsFor(effectiveTheme));
     document.documentElement.setAttribute("data-theme", effectiveTheme);
-    
+    // data-mode drives every dark-mode rule (dark.css, pro.css, page styles).
+    document.documentElement.setAttribute("data-mode", themeMode(effectiveTheme));
+    document.documentElement.style.colorScheme = themeMode(effectiveTheme);
+    // Browser UI (Android address bar etc.) follows the theme too.
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", themeMode(effectiveTheme) === "dark" ? "#0b1120" : (THEMES[effectiveTheme]?.vars["--primary"] || "#2f5bd8"));
+
     // Remove transition class after animation
     setTimeout(() => {
       document.documentElement.classList.remove('theme-transitioning');
@@ -70,12 +85,12 @@ export const ThemeProvider = ({ children }) => {
   // Listen for system preference changes
   useEffect(() => {
     if (currentTheme !== 'system') return;
-    
+
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = () => {
       applyTheme('system');
     };
-    
+
     mediaQuery.addEventListener('change', handleChange);
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [currentTheme, applyTheme]);
@@ -86,9 +101,11 @@ export const ThemeProvider = ({ children }) => {
   }, [currentTheme]);
 
   return (
-    <ThemeContext.Provider value={{ 
-      currentTheme, 
-      setCurrentTheme, 
+    <ThemeContext.Provider value={{
+      currentTheme,
+      setCurrentTheme,
+      fontSize,
+      setFontSize,
       THEME_KEY,
       getEffectiveTheme: getEffectiveThemeKey
     }}>

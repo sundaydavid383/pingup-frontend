@@ -24,7 +24,7 @@
   --font-scripture: 'Lora', Georgia, serif;
   --font-reference: 'Cinzel', serif;
   --font-ui: 'DM Sans', sans-serif;
-  --selection-bg: rgba(99, 102, 241, 0.35);
+  --selection-bg: rgba(var(--primary-rgb), 0.35);
   --selection-color: #f0f4ff;
 }
 
@@ -43,7 +43,7 @@
   --font-scripture: 'Lora', Georgia, serif;
   --font-reference: 'Cinzel', serif;
   --font-ui: 'DM Sans', sans-serif;
-  --selection-bg: rgba(99, 102, 241, 0.18);
+  --selection-bg: rgba(var(--primary-rgb), 0.18);
   --selection-color: #1e1b4b;
 }
 
@@ -297,7 +297,7 @@
 .verse-highlight {
   background: linear-gradient(135deg,
     rgba(59, 130, 246, 0.35),
-    rgba(99, 102, 241, 0.25)) !important;
+    rgba(var(--primary-rgb), 0.25)) !important;
   border-left: 3px solid #3b82f6 !important;
   border-color: rgba(59, 130, 246, 0.5) !important;
   box-shadow: 0 0 24px rgba(59, 130, 246, 0.2),
@@ -316,7 +316,7 @@
 .bible-page[data-theme="light"] .verse-highlight {
   background: linear-gradient(135deg,
     rgba(59, 130, 246, 0.18),
-    rgba(99, 102, 241, 0.12)) !important;
+    rgba(var(--primary-rgb), 0.12)) !important;
   border-left-color: #2563eb !important;
   box-shadow: 0 0 20px rgba(59, 130, 246, 0.15) !important;
   color: var(--text-main) !important;

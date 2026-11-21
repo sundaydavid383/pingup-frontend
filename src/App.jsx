@@ -1,5 +1,5 @@
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, lazy, Suspense } from 'react';
 import { Routes, Route, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { Helmet, HelmetProvider } from "react-helmet-async";
 import { APP_NAME } from './constants/appConfig';
@@ -11,40 +11,33 @@ import ChatBox from './pages/ChatBox';
 import Connections from './pages/Connections';
 import Discover from './pages/Discover';
 import Profile from './pages/Profile';
-import CreatePost from './pages/CreatePost';
+const CreatePost = lazy(() => import('./pages/CreatePost'));
 import { useAuth } from "./context/AuthContext";
 import Layout from './pages/Layout';
 import UserModal from "./component/UserModal";
 import { Toaster } from 'react-hot-toast';
 import Loading from './component/shared/Loading'
 import Notification from "./pages/Notification"
-import Portfolio from './pages/Portfolio';
-import ReloadNotice from './component/ReloadNotice';
+const Portfolio = lazy(() => import('./pages/Portfolio'));
 import NotFound from './pages/NotFound';
 import SinglePostPage from "./pages/SinglePostPage";
-import ScriptureAssistant from './pages/spiritual_life_tracker/ScriptureAssistant';
-import BibleReader from './pages/spiritual_life_tracker/BibleReader';
+const ScriptureAssistant = lazy(() => import('./pages/spiritual_life_tracker/ScriptureAssistant'));
+const BibleReader = lazy(() => import('./pages/spiritual_life_tracker/BibleReader'));
 import AppInstallPrompt from './pages/AppInstallPrompt';
 import AuthSuccess from "./pages/AuthSuccess";
 import PasswordSetupModal from './component/PasswordSetupModal';
 import AccountabilityOnboarding from './component/onboarding/AccountabilityOnboarding';
 import "./styles/ui.css"
+import "./styles/pro.css"
+import "./styles/dark.css"
 import GlobalAudioModal from './component/shared/GlobalAudioModal';
 import GlobalVideoModal from './component/shared/GlobalVideoModal';
-import Settings from './pages/settings/Settings';
-import AccountSettings from './pages/settings/AccountSettings';
-import PrivacySafety from './pages/settings/PrivacySafety';
-import Appearance from './pages/settings/Appearance';
-import NotificationSettings from './pages/settings/NotificationSettings';
-import PersonalInfo from './pages/settings/PersonalInfo';
-import ContentPreferences from './pages/settings/ContentPreferences';
-import HelpAbout from './pages/settings/HelpAbout';
-import Spinning3DSphere from './component/Spinning3DSphere';
+const Settings = lazy(() => import('./pages/settings/Settings'));
+const Spinning3DSphere = lazy(() => import('./component/Spinning3DSphere'));
 import LandingPage from './pages/LandingPage';
-import CommunityPage from './pages/CommunityPage';
-import AboutPage from './pages/AboutPage';
-import  serviceWorkerHelper from './utils/serviceWorkerHelper';
-import { openInstalledApp } from './utils/openInstalledApp';
+const CommunityPage = lazy(() => import('./pages/CommunityPage'));
+const AboutPage = lazy(() => import('./pages/AboutPage'));
+import { syncSubscription } from './utils/push';
 import CallContainer from './component/CallUI/CallContainer';
 import GlobalPipModal from './component/GlobalPipModal';
 import SidebarTooltipPortal from './component/shared/SidebarTooltipPortal';
@@ -54,31 +47,29 @@ import GlobalScriptureModal from './component/shared/GlobalScriptureModal';
 import { useNotificationStatusModal } from "./hooks/useNotificationStatusModal";
 import NotificationStatusModal from './component/shared/NotificationStatusModal';
 // Admin Dashboard Imports
-import AdminLayout from '@/component/Admin/Layout';
-import AdminDashboard from '@/pages/Admin/Dashboard';
-import Members from '@/pages/Admin/Members';
-import Posts from '@/pages/Admin/Posts';
-import Flagged from '@/pages/Admin/Flagged';
-import Groups from '@/pages/Admin/Groups';
-import Prayers from '@/pages/Admin/Prayers';
-import Devotionals from '@/pages/Admin/Devotionals';
-import Announcements from '@/pages/Admin/Announcements';
-import Reports from '@/pages/Admin/Reports';
-import Notifications from '@/pages/Admin/Notifications';
-import AdminSettings from '@/pages/Admin/Settings';
+const AdminLayout = lazy(() => import('@/component/Admin/Layout'));
+const AdminDashboard = lazy(() => import('@/pages/Admin/Dashboard'));
+const Members = lazy(() => import('@/pages/Admin/Members'));
+const Posts = lazy(() => import('@/pages/Admin/Posts'));
+const Flagged = lazy(() => import('@/pages/Admin/Flagged'));
+const Announcements = lazy(() => import('@/pages/Admin/Announcements'));
+import AdminGate from '@/component/Admin/AdminGate';
+const Reports = lazy(() => import('@/pages/Admin/Reports'));
+const Notifications = lazy(() => import('@/pages/Admin/Notifications'));
+const AdminSettings = lazy(() => import('@/pages/Admin/Settings'));
 import { SupportChatProvider } from './context/SupportChatContext';
 import SupportDrawer from './component/shared/SupportDrawer';
 const App = () => {
   const { user, setUser, token, modalOpen, setModalOpen, showPasswordModal, setShowPasswordModal, showOnboarding, setShowOnboarding } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
   const oauthError = searchParams.get('error');
-  const {
-  requestNotificationPermission 
-} = serviceWorkerHelper;
   const [oauthLoading, setOauthLoading] = useState(false);
   const [oauthText, setOauthText] = useState("Loading…");
-  const { modalState, dndInfo, dismiss } = useNotificationStatusModal();
+  // Settings and Admin already show alert status inline — never stack the modal on them.
+  const suppressNotifModal = /^\/(settings|admin)/.test(location.pathname);
+  const { modalState, dndInfo, dismiss } = useNotificationStatusModal({ suppress: suppressNotifModal });
 
 useEffect(() => {
     // ✅ OAuth loading check runs unconditionally regardless of SW support
@@ -91,21 +82,17 @@ useEffect(() => {
 
     if (!('serviceWorker' in navigator)) return;
 
-    // ✅ Register SW separately — not mixed with the message listener
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
-      .then(registration => {
-        log('✅ Service Worker registered:', registration.scope);
-      })
-      .catch(err => {
-        console.error('❌ Service Worker registration failed:', err);
-      });
-
     const messageHandler = (event) => {
-      log('📬 App received message from SW:', event.data);
       if (!event.data?.type) return;
 
       switch (event.data.type) {
+        case 'NAVIGATE':
+          // Notification clicked while the app was already open
+          if (event.data.url) navigate(event.data.url);
+          break;
+        case 'PUSH_RECEIVED':
+          window.dispatchEvent(new CustomEvent('pushReceived', { detail: event.data.payload }));
+          break;
         case 'SCROLL_TO_MESSAGE':
           sessionStorage.setItem('scrollToMessage', event.data.messageId);
           if (event.data.chatId) sessionStorage.setItem('scrollToChatId', event.data.chatId);
@@ -121,30 +108,29 @@ useEffect(() => {
 
     navigator.serviceWorker.addEventListener('message', messageHandler);
     return () => navigator.serviceWorker.removeEventListener('message', messageHandler);
-  }, []);
+  }, [navigate]);
 
-  // open app if launched from notification and not already open
+  // Opened from an incoming-call push: "Answer" auto-accepts once the call
+  // is re-delivered over the socket. Strip the params so a reload won't repeat it.
   useEffect(() => {
-    openInstalledApp();
-  }, []);
+    const params = new URLSearchParams(location.search);
+    const callId = params.get('incomingCall');
+    if (!callId) return;
+    if (params.get('accept') === '1') sessionStorage.setItem('autoAcceptCall', callId);
+    params.delete('incomingCall');
+    params.delete('accept');
+    const qs = params.toString();
+    navigate(location.pathname + (qs ? `?${qs}` : ''), { replace: true });
+  }, [location.search, location.pathname, navigate]);
 
 
 
-  const PUBLIC_VAPID_KEY = import.meta.env.VITE_PUBLIC_VAPID_KEY
-useEffect(() => {
-  if (!user || !token) return;
-  if (!('serviceWorker' in navigator)) return;
-
-  // ✅ Wait for SW to be fully active before attempting to subscribe
-  // Without this, pushManager.subscribe silently fails on first load
-  navigator.serviceWorker.ready
-    .then(() => {
-      requestNotificationPermission(token);
-    })
-    .catch(err => {
-      console.error('❌ SW not ready, skipping push subscription:', err);
-    });
-}, [user, token]);
+  // Keep this device's push subscription registered to the signed-in user.
+  // Never prompts: asking for permission is done from a button (modal/settings).
+  useEffect(() => {
+    if (!user?._id || !token) return;
+    syncSubscription();
+  }, [user?._id, token]);
 
   const toTitleCase = (str) => {
     return str
@@ -178,7 +164,7 @@ useEffect(() => {
   }, []);
 
   useEffect(() => {
-    document.title = modalOpen ? toTitleCase(user?.name) : "{APP_NAME} – News Feed";
+    document.title = modalOpen ? toTitleCase(user?.name) : `${APP_NAME} – News Feed`;
     const originalOverflow = document.body.style.overflow;
     if (modalOpen) document.body.style.overflow = 'hidden';
     return () => {
@@ -194,10 +180,6 @@ useEffect(() => {
   }, [showPasswordModal, user, showOnboarding, setShowOnboarding]);
 
 
-   useEffect(() => {
-    console.log("Show onboarding:", showOnboarding);   
-    console.log("User onboardingCompleted:", user?.onboardingCompleted);
-   }, [showOnboarding]);  
 
   return (
     <MoodProvider>
@@ -206,12 +188,11 @@ useEffect(() => {
         <CallContainer user={user}>
           <Helmet>
             <title>{APP_NAME} - Newsprings Youth</title>
-            <meta name="description" content="Connect spiritually, share scriptures, and grow with {APP_NAME}." />
+            <meta name="description" content={`Connect spiritually, share scriptures, and grow with ${APP_NAME}.`} />
           </Helmet>
 
           {modalOpen && <UserModal user={user} onClose={() => setModalOpen(false)} />}
           <Toaster />
-          {/* <ReloadNotice /> */}
 
           <AppInstallPrompt />
           <GlobalAudioModal />
@@ -232,10 +213,10 @@ useEffect(() => {
             onSuccess={() => setShowPasswordModal(false)}
           />
           <NotificationStatusModal
-            modalState={modalState}
+            modalState={suppressNotifModal ? null : modalState}
             dndInfo={dndInfo}
             onDismiss={dismiss}
-            onGoToSettings={() => navigate("/settings/notifications")}
+            onGoToSettings={() => navigate("/settings?tab=notifications")}
           />
 
           <AccountabilityOnboarding
@@ -244,19 +225,19 @@ useEffect(() => {
             token={token}
             onSuccess={(data) => {
               console.log("🎉 [App.jsx] Onboarding API response received:", data);
-              
+
               // Update user state with new onboarding data
               if (data?.user) {
                 console.log("📝 [App.jsx] Updating user state with:", data.user);
                 const updatedUser = data.user;
-                
+
                 // Update AuthContext user state
                 setUser(updatedUser);
-                
+
                 // Sync to localStorage for persistence
                 localStorage.setItem("springsCircleUser", JSON.stringify(updatedUser));
                 console.log("💾 [App.jsx] User synced to localStorage");
-                
+
                 // Close modal
                 setShowOnboarding(false);
                 console.log("✅ [App.jsx] Modal closed, onboarding complete!");
@@ -267,6 +248,7 @@ useEffect(() => {
             }}
           />
 
+        <Suspense fallback={<Loading text="Loading…" />}>
         <Routes>
 
           {/* Public or Auth route */}
@@ -309,40 +291,17 @@ useEffect(() => {
 
           {/* Admin Dashboard Routes */}
           {user && (
-            <Route path="/admin" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/dashboard" element={<AdminLayout><AdminDashboard /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/members" element={<AdminLayout><Members /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/posts" element={<AdminLayout><Posts /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/flagged" element={<AdminLayout><Flagged /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/groups" element={<AdminLayout><Groups /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/prayers" element={<AdminLayout><Prayers /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/devotionals" element={<AdminLayout><Devotionals /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/announcements" element={<AdminLayout><Announcements /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/reports" element={<AdminLayout><Reports /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/notifications" element={<AdminLayout><Notifications /></AdminLayout>} />
-          )}
-          {user && (
-            <Route path="/admin/settings" element={<AdminLayout><AdminSettings /></AdminLayout>} />
+            <Route path="/admin" element={<AdminGate><AdminLayout /></AdminGate>}>
+              <Route index element={<AdminDashboard />} />
+              <Route path="dashboard" element={<Navigate to="/admin" replace />} />
+              <Route path="members" element={<Members />} />
+              <Route path="posts" element={<Posts />} />
+              <Route path="flagged" element={<Flagged />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="announcements" element={<Announcements />} />
+              <Route path="notifications" element={<Notifications />} />
+              <Route path="settings" element={<AdminSettings />} />
+            </Route>
           )}
 
           {/* 3D Sphere Demo */}
@@ -352,6 +311,7 @@ useEffect(() => {
           <Route path="*" element={<NotFound />} />
 
         </Routes>
+        </Suspense>
           <SupportDrawer />
           </CallContainer>
           </SupportChatProvider>

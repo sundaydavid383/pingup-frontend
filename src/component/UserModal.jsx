@@ -40,14 +40,8 @@ const FIELDS = [
   { key: "interests", label: "Interests", icon: Sparkles },
 ];
 
-// Optional: central axios
-import axiosBase from "axios";
-const api = axiosBase.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000",
-  withCredentials: true,
-});
-// if you use tokens:
-// api.interceptors.request.use(cfg => { cfg.headers.Authorization = `Bearer ${token}`; return cfg; });
+// Shared client: correct server URL (VITE_SERVER) + auth token attached.
+import api from "../utils/axiosBase";
 
 const UserModal = ({ user = {}, onClose }) => {
   const [formData, setFormData] = useState(() => ({ ...user }));

@@ -1,146 +1,58 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import axiosBase from '../../utils/axiosBase';
-import toast from 'react-hot-toast';
+import React, { useState } from "react";
+import toast from "react-hot-toast";
+import axiosBase from "../../utils/axiosBase";
+import { useAuth } from "../../context/AuthContext";
+import { Section, Notice, useSettingsData } from "./shared";
 
-const ALL_INTERESTS = [
-  'spirituality',
-  'technology',
-  'sports',
-  'entertainment',
-  'news',
-  'health',
-  'education',
-  'business',
-  'music',
-  'art',
-  'travel',
-  'food',
+const INTERESTS = [
+  "spirituality", "prayer", "bible study", "worship", "youth", "family", "music", "technology",
+  "business", "education", "health", "sports", "art", "travel", "food", "news", "missions", "volunteering",
 ];
 
-const ContentPreferences = ({ isEmbedded = false }) => {
-  const navigate = useNavigate();
-  const { user } = useAuth();
-  const [interests, setInterests] = useState([]);
-  const [loading, setLoading] = useState(false);
+export default function ContentPreferences() {
+  const { data, merge } = useSettingsData();
+  const { user, updateUser } = useAuth();
+  const initial = data?.interests || user?.interests || [];
+  const [picked, setPicked] = useState(() => new Set(initial));
+  const [busy, setBusy] = useState(false);
+  const dirty = picked.size !== initial.length || initial.some((i) => !picked.has(i));
 
-  // Load user interests on mount
-  useEffect(() => {
-    if (user?.interests) {
-      setInterests(user.interests);
-    }
-  }, [user]);
+  const toggle = (i) => setPicked((s) => {
+    const n = new Set(s);
+    n.has(i) ? n.delete(i) : n.add(i);
+    return n;
+  });
 
-  const toggleInterest = (interest) => {
-    setInterests((prev) =>
-      prev.includes(interest)
-        ? prev.filter((i) => i !== interest)
-        : [...prev, interest]
-    );
-  };
-
-  const handleSave = async () => {
-    setLoading(true);
+  const save = async () => {
+    setBusy(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await axiosBase.put(
-        '/api/settings/content-preferences',
-        { interests },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (res.data.success) {
-        toast.success('Content preferences updated successfully');
-      } else {
-        toast.error(res.data.message || 'Error saving preferences');
-      }
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Error saving preferences');
+      const interests = [...picked];
+      await axiosBase.put("/api/settings/content-preferences", { interests });
+      merge("root", { interests });
+      if (user) updateUser({ ...user, interests });
+      toast.success("Your feed will adapt to these");
+    } catch {
+      toast.error("Couldn’t save your interests");
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
+  const all = [...new Set([...INTERESTS, ...initial])];
   return (
-    <div>
-      {!isEmbedded && (
-        <div className="max-w-2xl mx-auto p-4 md:p-6">
-          <div className="flex items-center gap-3 mb-8">
-            <button
-              onClick={() => navigate(-1)}
-              className="flex items-center justify-center w-10 h-10 rounded-lg hover:opacity-70 transition"
-              style={{ backgroundColor: 'var(--form-bg)' }}
-            >
-              <ArrowLeft className="w-5 h-5" style={{ color: 'white' }} />
-            </button>
-            <h1
-              className="text-3xl font-bold"
-              style={{ color: 'var(--text-main)' }}
-            >
-              Content Preferences
-            </h1>
-          </div>
-        </div>
-      )}
-
-      <div className={!isEmbedded ? 'max-w-2xl mx-auto p-4 md:p-6' : 'sr-page'}>
-        {/* Section heading */}
-        <p className="sr-section-heading">Your Interests</p>
-        <p
-          style={{
-            fontSize: '.8rem',
-            color: 'var(--text-secondary)',
-            marginBottom: 16,
-          }}
-        >
-          Select topics that interest you for a personalised feed.
-        </p>
-
-        {/* Interest grid */}
-        <div
-          className="sr-interest-grid sr-stagger"
-          style={{ marginBottom: 24 }}
-        >
-          {ALL_INTERESTS.map((interest) => (
-            <button
-              key={interest}
-              onClick={() => toggleInterest(interest)}
-              className={`sr-interest-btn${
-                interests.includes(interest)
-                  ? ' sr-interest-active custom-gradient'
-                  : ''
-              }`}
-              style={
-                !interests.includes(interest)
-                  ? {
-                      backgroundColor: 'var(--form-bg)',
-                      borderColor: 'var(--input-border)',
-                      color: 'var(--text-main)',
-                    }
-                  : {}
-              }
-            >
-              {interests.includes(interest) && (
-                <Check size={12} style={{ color: '#fff' }} />
-              )}
-              {interest}
-            </button>
+    <Section eyebrow="Interests" title="What lifts you up?" desc="Pick a few — we use them to suggest people and posts.">
+      <div className="sc-card">
+        <div className="st-chips">
+          {all.map((i) => (
+            <button key={i} type="button" className="sc-chip" aria-pressed={picked.has(i)} onClick={() => toggle(i)}>{i}</button>
           ))}
         </div>
-
-        {/* Save button */}
-        <button
-          className="sr-btn-primary custom-gradient"
-          disabled={loading}
-          onClick={handleSave}
-        >
-          {loading ? 'Saving…' : 'Save Preferences'}
-        </button>
+        {picked.size === 0 && <Notice>Choose at least one to get better suggestions.</Notice>}
+        <div className="st-actions" style={{ marginTop: 16 }}>
+          <button className="sc-btn sc-btn-ember" disabled={busy || !dirty} onClick={save}>{busy ? "Saving…" : "Save interests"}</button>
+          <span className="sc-row-desc">{picked.size} selected</span>
+        </div>
       </div>
-    </div>
+    </Section>
   );
-};
-
-export default ContentPreferences;
+}

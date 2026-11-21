@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import Sidebar from '../component/Sidebar';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Menu } from 'lucide-react';
@@ -7,45 +6,41 @@ import Loading from '../component/shared/Loading';
 import MobileNavbar from "../component/shared/MobileNavbar";
 import "../component/shared/mobilenavbar.css";
 import { useTaskTable } from '../context/TaskTableContext';
-import { SupportChatProvider, useSupportChat } from '../context/SupportChatContext';
-import SupportDrawer from '../component/shared/SupportDrawer';
+import { useSupportChat } from '../context/SupportChatContext';
+import useMediaQuery from '../hooks/useMediaQuery';
+import { MOBILE_QUERY } from '../constants/breakpoints';
 
 const Layout = () => {
   const { user, sidebarOpen, setSidebarOpen } = useAuth();
   const location = useLocation();
   const { taskTableOpen } = useTaskTable();
   const { supportOpen } = useSupportChat();
+  const isMobile = useMediaQuery(MOBILE_QUERY);
 
-  const isMessageTab   = location.pathname.startsWith('/messages');
-  const isSettingsTab  = location.pathname.startsWith('/settings');
-  const isProfileTab   = location.pathname.startsWith('/profile') || location.pathname === '/profile';
-  const isBibleTab     = location.pathname.startsWith('/bible');
-  const isDiscoverTab  = location.pathname.startsWith('/discover') || location.pathname === '/discover';
+  const { pathname } = location;
+  // Pages where the docked sidebar collapses to icons only.
+  const iconOnlySidebar = ['/messages', '/settings', '/profile', '/discover'].some((p) => pathname.startsWith(p));
 
   const hideMobileNavbar =
     taskTableOpen ||
-    location.pathname.startsWith('/messages') ||
-    location.pathname.startsWith('/chatbox') ||
-    location.pathname.startsWith('/settings') ||
-    location.pathname.startsWith('/bible') ||
-    location.pathname.startsWith('/discover') ||
-    location.pathname.startsWith('/profile');
+    ['/messages', '/chatbox', '/settings', '/bible', '/discover', '/profile'].some((p) => pathname.startsWith(p));
+
+  // On mobile the sidebar overlays the page; only a docked sidebar pushes it.
+  const contentLeft = !sidebarOpen || isMobile
+    ? '0'
+    : iconOnlySidebar ? 'var(--sidebar-icon-width)' : 'var(--sidebar-full-width)';
 
 return user ? (
-  <div className="w-full h-screen relative no-scrollbar overflow-hidden">
+  <div className="w-full h-dvh relative no-scrollbar overflow-hidden">
     <Sidebar sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen} />
     {!hideMobileNavbar && <MobileNavbar setSidebarOpen={setSidebarOpen} supportOpen={supportOpen} />}
 
     <div
-      className={`absolute top-0 right-0 bottom-0 overflow-y-auto bg-slate-50
+      className={`absolute top-0 right-0 bottom-0 overflow-y-auto bg-[var(--pro-bg)]
         ${!hideMobileNavbar ? 'mobilenav_intervention' : 'pt-0'}`}
       style={{
         isolation: 'isolate',
-        left: sidebarOpen
-          ? (isMessageTab || isSettingsTab || isProfileTab || isDiscoverTab)
-            ? 'var(--sidebar-icon-width)'
-            : 'var(--sidebar-full-width)'
-          : '0',
+        left: contentLeft,
         transition: 'left 300ms ease-in-out'
       }}
     >
@@ -54,7 +49,7 @@ return user ? (
 
     {!sidebarOpen && (
       <Menu
-        className="fixed top-1 left-1 z-[50] bg-white rounded-md shadow w-10 h-10 p-2 text-gray-600 md:hidden cursor-pointer"
+        className="fixed top-1 left-1 z-[50] bg-white rounded-md shadow w-10 h-10 p-2 text-gray-600 sm:hidden cursor-pointer"
         onClick={() => setSidebarOpen(true)}
       />
     )}

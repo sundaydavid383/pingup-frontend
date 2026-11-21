@@ -18,7 +18,7 @@ export const useGoogleOAuth = () => {
       navigate(location.pathname, { replace: true });
       return;
     }
-a
+
     if (!code) return; // no OAuth attempt
 
     const fetchGoogleUser = async () => {

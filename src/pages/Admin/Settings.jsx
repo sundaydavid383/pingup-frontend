@@ -1,21 +1,76 @@
-import React from 'react';
-import Header from '@/component/Admin/Header';
-import Breadcrumb from '@/component/Admin/Breadcrumb';
-import Card from '@/component/Admin/Card';
+import React from "react";
+import { RefreshCw } from "lucide-react";
+import { useAdmin } from "../../component/Admin/AdminGate";
+import { PageHeader, Panel, Badge, ErrorBox, SkeletonRows, useAdminQuery } from "../../component/Admin/ui";
 
-export default function Settings() {
+const uptime = (s) => {
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+};
+
+const Check = ({ ok, okText = "Configured", badText = "Not configured" }) => (
+  <Badge tone={ok ? "ok" : "warn"}>{ok ? okText : badText}</Badge>
+);
+
+export default function AdminSettings() {
+  const admin = useAdmin();
+  const { data, loading, error, reload } = useAdminQuery("/api/admin/system");
+  const s = data?.system;
+
   return (
     <>
-      <Header title="Settings" />
-      <div className="p-6 lg:p-8">
-        <Breadcrumb items={[{ label: 'Settings' }]} />
-        <Card>
-          <div className="text-center py-12">
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Settings</h2>
-            <p className="text-gray-600">Page content coming soon...</p>
-          </div>
-        </Card>
-      </div>
+      <PageHeader
+        eyebrow="System"
+        title="Health & access"
+        desc="What’s running right now, and whether alerts and calls can be delivered."
+        actions={<button className="ad-btn ad-btn-ghost" onClick={reload}><RefreshCw size={15} /> Refresh</button>}
+      />
+
+      {error ? <Panel><ErrorBox message={error} onRetry={reload} /></Panel> : (
+        <div className="ad-grid ad-grid-2">
+          <Panel title="Live">
+            {loading && !s ? <SkeletonRows n={4} /> : (
+              <>
+                <div className="ad-health"><span>Members online</span><strong>{s.onlineUsers}</strong></div>
+                <div className="ad-health"><span>Open connections</span><strong>{s.sockets}</strong></div>
+                <div className="ad-health"><span>Calls in progress</span><strong>{s.activeCalls}</strong></div>
+                <div className="ad-health"><span>Calls in the last 24h</span><strong>{s.calls24h} <span className="ad-person-sub">({s.missed24h} missed)</span></strong></div>
+                <div className="ad-health"><span>Database</span><Badge tone={s.dbState === "connected" ? "ok" : "bad"}>{s.dbState}</Badge></div>
+                <div className="ad-health"><span>Server uptime</span><strong>{uptime(s.uptimeSec)} · {s.memoryMb} MB · {s.node}</strong></div>
+              </>
+            )}
+          </Panel>
+
+          <Panel title="Delivery">
+            {loading && !s ? <SkeletonRows n={4} /> : (
+              <>
+                <div className="ad-health"><span>Push alerts (VAPID)</span><Check ok={s.pushConfigured} /></div>
+                <div className="ad-health"><span>Devices registered for push</span><strong>{s.pushSubscriptions} <span className="ad-person-sub">({s.pushUsers} members)</span></strong></div>
+                <div className="ad-health"><span>Email (Brevo)</span><Check ok={s.emailConfigured} /></div>
+                <div className="ad-health">
+                  <span>Dedicated TURN relay for calls</span>
+                  <Check ok={s.turnConfigured} badText="Using free relay" />
+                </div>
+                {!s.turnConfigured && (
+                  <p className="ad-person-sub" style={{ marginTop: 10, lineHeight: 1.5 }}>
+                    Calls between strict networks (some mobile carriers, offices) need a TURN relay. The free public relay works but is rate-limited — set <code>XIRSYS_*</code> or <code>TURN_SERVER_URL</code> on the server for reliable calls.
+                  </p>
+                )}
+              </>
+            )}
+          </Panel>
+
+          <Panel title="Your access">
+            <div className="ad-health"><span>Signed in as</span><strong>{admin?.name}</strong></div>
+            <div className="ad-health"><span>Role</span><Badge tone="ink">{admin?.role}</Badge></div>
+            <p className="ad-person-sub" style={{ marginTop: 12, lineHeight: 1.6 }}>
+              <strong>Moderators</strong> can review posts, reports and suspend members.<br />
+              <strong>Admins</strong> can also change roles, remove members and send announcements.<br />
+              Change someone’s role from <em>Members</em> → open the member → Role.
+            </p>
+          </Panel>
+        </div>
+      )}
     </>
   );
 }

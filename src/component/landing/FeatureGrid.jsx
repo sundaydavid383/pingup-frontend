@@ -1,69 +1,49 @@
 import React from 'react';
-import { BookOpen, Mic, MessageCircle, Users, Bell, Heart } from 'lucide-react';
+import { BookOpen, Mic, MessageCircle, Video, CircleDashed, Target, UserPlus, BellRing } from 'lucide-react';
+import { CARD, CONTAINER, SECTION_Y } from './landingStyles';
+import { SectionHeader } from './LandingUI';
+import { Reveal } from './ParallaxArt';
 
+// Everything listed here exists in the app today.
 const FEATURES = [
-  { icon: BookOpen, title: 'Bible Reader', description: 'Full scripture access with intuitive search and reading features.' },
-  { icon: Mic, title: 'Voice Verse Search', description: 'Recite & find verses instantly without remembering chapter numbers.' },
-  { icon: MessageCircle, title: 'Faith Feed', description: 'Share reflections, scriptures, and inspire believers worldwide.' },
-  { icon: Users, title: 'Spiritual Network', description: 'Follow believers, connect with your faith community globally.' },
-  { icon: Bell, title: 'Prayer Circles', description: 'Request & give prayer support to believers in your network.' },
-  { icon: Heart, title: 'Daily Encouragement', description: 'Devotionals, testimonies, and spiritual resources every day.' },
+  { icon: MessageCircle, title: 'Faith feed', description: 'Share reflections and scripture with photos, videos, YouTube links or voice notes. Like, comment and share.' },
+  { icon: CircleDashed, title: 'Stories', description: 'Post a moment that lasts 24 hours, and reply to the stories of the people you follow.' },
+  { icon: Mic, title: 'Hands-free verse search', description: 'Speak a verse or a reference — it finds it in the KJV and reads it aloud.' },
+  { icon: BookOpen, title: 'Bible reader', description: 'The complete King James Bible, chapter by chapter, with read-aloud.' },
+  { icon: Target, title: 'Accountability goals', description: 'Pick what you want to grow in and check in each day with simple steps.' },
+  { icon: Video, title: 'Messages & calls', description: 'Real-time chat with voice notes and read receipts, plus voice and video calls.' },
+  { icon: UserPlus, title: 'People you may know', description: 'Suggestions from mutual friends, shared interests, your church role and your city.' },
+  { icon: BellRing, title: 'Never miss a moment', description: 'Install it like an app and get notified of messages, calls and replies.' },
 ];
 
-const FeatureGrid = () => {
-  return (
-    <section id="features" className="py-24 scroll-mt-20" style={{ background: 'var(--bg-main)' }}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
-        <div className="text-center mb-16">
-          <div className="flex items-center justify-center gap-3 mb-4 text-[var(--primary)] text-[0.7rem] font-semibold tracking-[0.28em] uppercase">
-  <span className="w-8 h-px bg-[var(--primary)]/50" />
-  What's inside
-  <span className="w-8 h-px bg-[var(--primary)]/50" />
-</div>
-          <h2
-            className="text-3xl md:text-4xl mb-3 text-white"
-            style={{ fontFamily: "'Fraunces', serif", fontWeight: 500 }}
+const FeatureGrid = () => (
+  <section id="features" className={`${SECTION_Y} scroll-mt-16 bg-[var(--bg-main)]`}>
+    <div className={CONTAINER}>
+      <SectionHeader
+        eyebrow="What's inside"
+        title="One place for your faith, your friends and your growth"
+        subtitle="Every feature below is live in SpringsCircle today."
+      />
+
+      <div className="grid gap-4 sm:gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {FEATURES.map(({ icon: Icon, title, description }, i) => (
+          <Reveal
+            key={title}
+            delay={(i % 4) * 70}
+            className={`${CARD} flex sm:block gap-4 p-5 sm:p-6 transition-colors duration-200 hover:border-[rgba(var(--primary-rgb),0.4)] hover:bg-white/[0.04]`}
           >
-            Everything you need to grow spiritually
-          </h2>
-          <p className="text-[var(--text-secondary)]">Powerful features designed for your faith journey</p>
-        </div>
-
-        {/* Feature Grid */}
-        <div className="grid md:grid-cols-3 gap-6">
-          {FEATURES.map((feature, idx) => {
-            const Icon = feature.icon;
-            return (
-              <div
-                key={idx}
-                className="group relative rounded-2xl p-8 border border-white/10 hover:border-[rgba(var(--primary-rgb),0.35)] transition-all duration-300 hover:-translate-y-1.5"
-                style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.015))' }}
-              >
-                <div
-                  className="w-12 h-12 rounded-xl flex items-center justify-center mb-6 transition-transform duration-300 group-hover:scale-110"
-                  style={{
-                    background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
-                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.12), 0 8px 20px -8px rgba(48,85,209,0.5)',
-                  }}
-                >
-                  <Icon size={20} style={{ color: 'var(--white)' }} />
-                </div>
-                <h3 className="text-lg font-semibold mb-2 text-white">{feature.title}</h3>
-                <p className="text-[var(--text-secondary)] text-sm leading-relaxed">{feature.description}</p>
-
-                {/* hover accent line — the grid's one shared signature */}
-                <span
-                  className="absolute bottom-0 left-8 right-8 h-px scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-left"
-                  style={{ background: 'var(--primary)' }}
-                />
-              </div>
-            );
-          })}
-        </div>
+            <span className="inline-flex flex-shrink-0 w-11 h-11 items-center justify-center rounded-xl bg-[rgba(var(--primary-rgb),0.16)] text-[var(--hover-dark)] ring-1 ring-inset ring-[rgba(var(--primary-rgb),0.3)]">
+              <Icon size={20} />
+            </span>
+            <div>
+              <h3 className="sm:mt-5 text-base sm:text-lg font-semibold text-white">{title}</h3>
+              <p className="mt-1 sm:mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{description}</p>
+            </div>
+          </Reveal>
+        ))}
       </div>
-    </section>
-  );
-};
+    </div>
+  </section>
+);
 
 export default FeatureGrid;

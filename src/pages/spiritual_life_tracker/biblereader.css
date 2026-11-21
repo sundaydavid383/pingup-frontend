@@ -366,7 +366,7 @@ text-align: center;
 .search-loading-progress {
   height: 100%;
   width: 30%;
-  background: linear-gradient(90deg, #3b82f6, #6366f1, #8b5cf6, #3b82f6);
+  background: linear-gradient(90deg, #3b82f6, var(--primary), var(--brand-400), #3b82f6);
   background-size: 200% 100%;
   animation: search-loading 1.5s infinite linear;
   border-radius: 3px;
@@ -563,7 +563,7 @@ text-align: center;
 
 /* ============== Verse Highlight ============== */
 .verse-highlight {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.4), rgba(99, 102, 241, 0.4)) !important;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.4), rgba(var(--primary-rgb), 0.4)) !important;
   box-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
   transform: scale(1.02);
   border-left: 4px solid #3b82f6;
@@ -572,7 +572,7 @@ text-align: center;
 
 /* Light mode verse highlight */
 .bible-page[data-theme="light"] .verse-highlight {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(99, 102, 241, 0.25)) !important;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(var(--primary-rgb), 0.25)) !important;
   box-shadow: 0 0 15px rgba(59, 130, 246, 0.3);
   border-left: 4px solid #2563eb;
 }
@@ -799,7 +799,7 @@ text-align: center;
 .verse-card:hover {
   transform: translateY(-2px);
   border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(99, 102, 241, 0.08);
+  background: rgba(var(--primary-rgb), 0.08);
 }
  
 .verse-card:hover::before {

@@ -1,17 +1,12 @@
 import React, { useState, useEffect, useMemo } from "react";
 import ChatBox from "../pages/ChatBox.jsx";
 import { useNavigate } from "react-router-dom";
-import { Eye, MessageSquare, ImageIcon, Mic } from "lucide-react";
-import axios from "../utils/axiosBase";
-import BackButton from "../component/shared/BackButton";
+import moment from "moment";
+import { MessageSquare, ImageIcon, Mic, Search, X, Compass, Phone, Video, CheckCheck, WifiOff } from "lucide-react";
 import ProfileAvatar from "../component/shared/ProfileAvatar";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
 import { useMessageSeen } from "../../MessageSeenContext";
-import "../styles/message.css";
-import RightSidebar from "../component/RightSidebar";
-import MediumSidebarToggle from "../component/shared/MediumSidebarToggle";
-import { MdNetworkLocked } from "react-icons/md";
 
 const Messages = () => {
   const [activeChatId, setActiveChatId] = useState(null);
@@ -92,270 +87,175 @@ const handleOpenChat = (userId) => {
 
   const highlightMatch = (text, term) => {
     if (!term || !text) return text;
-    const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(`(${escapedTerm})`, "gi");
-    const parts = text.split(regex);
-    return parts.map((part, index) =>
-      regex.test(part) ? (
-        <span
-          key={index}
-          style={{
-            backgroundColor: "rgba(139, 92, 246, 0.25)",
-            color: "var(--primary)",
-            fontWeight: 600,
-            borderRadius: "4px",
-            padding: "0 2px",
-          }}
-        >
-          {part}
-        </span>
-      ) : (
-        part
-      )
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+    return parts.map((part, i) =>
+      part.toLowerCase() === term.toLowerCase() ? <mark key={i} className="mx-highlight">{part}</mark> : part
     );
   };
 
+  const timeOf = (d) => {
+    if (!d) return "";
+    const m = moment(d);
+    if (m.isSame(moment(), "day")) return m.format("h:mm A");
+    if (m.isSame(moment().subtract(1, "day"), "day")) return "Yesterday";
+    if (m.isAfter(moment().subtract(6, "days"))) return m.format("ddd");
+    return m.isSame(moment(), "year") ? m.format("MMM D") : m.format("MMM D, YYYY");
+  };
+
+  const previewOf = (last) => {
+    if (last.message_type === "image") return <><ImageIcon size={13} /><span>Photo</span></>;
+    if (last.message_type === "audio") return <><Mic size={13} /><span>Voice message</span></>;
+    return <span>{last.text}</span>;
+  };
+
   return (
-    /*
-     * Root: h-screen, flex-row always, overflow-hidden.
-     * Children use explicit widths — sidebar is fixed width on md+,
-     * right panel takes the rest with flex:1.
-     */
-    <div className="messages-root">
+    <div className="mx">
+      {/* ── Conversation list ── */}
+      <section className="mx-list-col" aria-label="Conversations">
+        <header className="mx-head">
+          <h1 className="mx-title">Messages</h1>
+          {totalUnreadCount > 0 && <span className="pro-badge" style={{ marginLeft: "auto" }}>{totalUnreadCount}</span>}
+        </header>
 
-      {/* ── LEFT: Conversation list ── */}
-      <div className="msg-sidebar-col">
-        <div className="msg-sidebar">
-
-          {/* decorative pseudo-elements come from CSS */}
-          <div className="msg-sidebar-inner">
-            <BackButton top="0px" left="80px" />
-
-            <div className="msg-header">
-              <div className="msg-eyebrow"><span>✦</span> Inbox</div>
-            </div>
-
-            <div className="msg-search-wrap">
-              <svg className="msg-search-icon" width="15" height="15"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              <input
-                type="text"
-                placeholder="Search conversations…"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
-                className="msg-search-input"
-              />
-              {searchTerm && (
-                <button onClick={() => setSearchTerm("")}
-                  className="msg-search-clear" aria-label="Clear search">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" strokeWidth="2.8" strokeLinecap="round">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              )}
-            </div>
-
-            {!loading && filteredConnections.length > 0 && (
-              <div className="msg-section-label">
-                {searchTerm
-                  ? `${filteredConnections.length} result${filteredConnections.length !== 1 ? "s" : ""}`
-                  : "Recent"}
-              </div>
-            )}
-
-            <div className="msg-list">
-              {loading &&
-                Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="msg-skeleton">
-                    <div className="msg-skeleton-avatar" />
-                    <div className="msg-skeleton-lines">
-                      <div className="msg-skeleton-line" style={{ width: "55%" }} />
-                      <div className="msg-skeleton-line" style={{ width: "38%" }} />
-                    </div>
-                  </div>
-                ))}
-
-              {!loading &&
-                filteredConnections.length > 0 &&
-                filteredConnections.map((convo) => {
-                  const otherUser = convo.otherUser;
-                  if (!otherUser) return null;
-                  const last = convo.lastMessage;
-                  const unreadCount = unreadCountsMap[convo._id] || 0;
-                  const isActive = activeChatId === otherUser._id;
-                  const hasUnread = unreadCount > 0;
-
-                  let rowClass = "msg-row ";
-                  if (hasUnread) rowClass += "msg-row-unread";
-                  else if (isActive) rowClass += "msg-row-active";
-                  else rowClass += "msg-row-normal";
-
-                  return (
-                    <div key={otherUser._id}
-                      onClick={() => handleOpenChat(otherUser._id)}
-                      className={rowClass}>
-                      <div className="msg-avatar-wrap" style={{ position: "relative" }}>
-                        <div className="msg-avatar-ring">
-                          <div className="msg-avatar-inner">
-                            <ProfileAvatar
-                              user={{
-                                name: otherUser.name || "User",
-                                profilePicUrl: otherUser.profile_picture || otherUser.profilePicUrl,
-                                profilePicBackground: otherUser.profilePicBackground,
-                              }}
-                              size={42}
-                            />
-                          </div>
-                        </div>
-                        {onlineUsers.has(otherUser._id?.toString()) && (
-                          <span
-                            className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"
-                            style={{ zIndex: 2 }}
-                          />
-                        )}
-                      </div>
-
-                      <div className="msg-text">
-                        <p className="msg-username">
-                          @{highlightMatch(otherUser.username, searchTerm)}
-                        </p>
-                        {last && (
-                          <p className={`msg-preview ${hasUnread ? "msg-preview-bold" : ""}`}>
-                            {last.from_user_id === user._id && (
-                              <span style={{ opacity: 0.7, marginRight: 2, flexShrink: 0 }}>You:</span>
-                            )}
-                            {last.message_type === "image" ? (
-                              <><ImageIcon size={13} style={{ flexShrink: 0 }} />Photo</>
-                            ) : last.message_type === "audio" ? (
-                              <><Mic size={13} style={{ flexShrink: 0 }} />Voice message</>
-                            ) : (
-                              <span className="msg-preview-text">
-                                {last.text?.substring(0, 28) + (last.text?.length > 28 ? "…" : "")}
-                              </span>
-                            )}
-                          </p>
-                        )}
-                      </div>
-
-                      {unreadCount > 0 && (
-                        <span className="msg-unread-badge">{unreadCount}</span>
-                      )}
-                    </div>
-                  );
-                })}
-
-              {!loading && filteredConnections.length === 0 && (
-                <div className="msg-empty">
-                  {failedToFetch ? (
-                    <div className="msg-error-wrap">
-                      <span className="msg-error-icon"><MdNetworkLocked /></span>
-                      <p className="msg-error-text">No connection. Check your internet and try again.</p>
-                    </div>
-                  ) : searchTerm ? (
-                    <>
-                      <div className="msg-empty-icon">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
-                          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="11" cy="11" r="8" />
-                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                        </svg>
-                      </div>
-                      <p className="msg-empty-title">No results</p>
-                      <p className="msg-empty-text">No conversations match "{searchTerm}"</p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="msg-empty-icon">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none"
-                          stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                        </svg>
-                      </div>
-                      <p className="msg-empty-title">No messages yet</p>
-                      <p className="msg-empty-text">Connect with people to start conversations.</p>
-                      {conversations.length === 0 && (
-                        <button onClick={() => navigate("/discover")} className="msg-cta-btn">
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
-                            stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="12" cy="12" r="10" />
-                            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-                          </svg>
-                          Find People
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+        <div className="mx-search">
+          <Search size={16} className="mx-search-icon" />
+          <input
+            type="text"
+            placeholder="Search by name or username"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
+            aria-label="Search conversations"
+          />
+          {searchTerm && (
+            <button type="button" className="mx-search-clear" onClick={() => setSearchTerm("")} aria-label="Clear search">
+              <X size={14} />
+            </button>
+          )}
         </div>
-      </div>
 
-      {/* ── RIGHT: Chat box ── */}
-      <div className="msg-chat-col">
+        {!loading && filteredConnections.length > 0 && (
+          <div className="mx-label">
+            {searchTerm ? `${filteredConnections.length} result${filteredConnections.length !== 1 ? "s" : ""}` : "Recent"}
+          </div>
+        )}
+
+        <div className="mx-list">
+          {loading && Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="mx-skel">
+              <div className="mx-skel-avatar" />
+              <div className="mx-skel-lines">
+                <div className="mx-skel-line" style={{ width: "50%" }} />
+                <div className="mx-skel-line" style={{ width: "75%" }} />
+              </div>
+            </div>
+          ))}
+
+          {!loading && filteredConnections.map((convo) => {
+            const other = convo.otherUser;
+            if (!other) return null;
+            const last = convo.lastMessage;
+            const unread = unreadCountsMap[convo._id] || 0;
+            const active = activeChatId === other._id;
+            return (
+              <div
+                key={other._id}
+                className={`mx-row ${active ? "is-active" : ""} ${unread > 0 ? "is-unread" : ""}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => handleOpenChat(other._id)}
+                onKeyDown={(e) => e.key === "Enter" && handleOpenChat(other._id)}
+              >
+                <div className="mx-avatar">
+                  <ProfileAvatar
+                    user={{
+                      name: other.name || "User",
+                      profilePicUrl: other.profile_picture || other.profilePicUrl,
+                      profilePicBackground: other.profilePicBackground,
+                    }}
+                    size={44}
+                  />
+                  {onlineUsers.has(other._id?.toString()) && <span className="pro-online" />}
+                </div>
+                <div className="mx-text">
+                  <div className="mx-top">
+                    <span className="mx-name">
+                      {highlightMatch(other.name || other.username, searchTerm)}
+                      {other.name && searchTerm && <span className="mx-handle">@{highlightMatch(other.username, searchTerm)}</span>}
+                    </span>
+                    {last && <span className="mx-time">{timeOf(last.createdAt)}</span>}
+                  </div>
+                  <div className="mx-bottom">
+                    <span className="mx-preview">
+                      {last ? (
+                        <>
+                          {String(last.from_user_id) === String(user._id) && <span className="mx-you">You:</span>}
+                          {previewOf(last)}
+                        </>
+                      ) : (
+                        <span>No messages yet</span>
+                      )}
+                    </span>
+                    {unread > 0 && <span className="pro-badge">{unread > 99 ? "99+" : unread}</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {!loading && filteredConnections.length === 0 && (
+            <div className="mx-empty">
+              {failedToFetch ? (
+                <>
+                  <div className="mx-empty-icon"><WifiOff size={20} /></div>
+                  <p className="mx-empty-title">Can't load your messages</p>
+                  <p className="mx-empty-text">Check your internet connection and try again.</p>
+                </>
+              ) : searchTerm ? (
+                <>
+                  <div className="mx-empty-icon"><Search size={20} /></div>
+                  <p className="mx-empty-title">No results</p>
+                  <p className="mx-empty-text">No conversations match “{searchTerm}”.</p>
+                </>
+              ) : (
+                <>
+                  <div className="mx-empty-icon"><MessageSquare size={20} /></div>
+                  <p className="mx-empty-title">No conversations yet</p>
+                  <p className="mx-empty-text">Connect with people to start messaging them.</p>
+                  <button type="button" className="pro-btn pro-btn-primary" onClick={() => navigate("/discover")}>
+                    <Compass size={15} /> Find people
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ── Open conversation ── */}
+      <section className="mx-chat-col" aria-label="Conversation">
         {activeChatId ? (
           <div style={{ width: "100%", height: "100%", minWidth: 0 }}>
             <ChatBox userId={activeChatId} />
           </div>
         ) : (
-          <div className="esp">
-            <div className="grid-lines" />
-            <div className="orb o1" /><div className="orb o2" />
-            <div className="orb o3" /><div className="orb o4" />
-            <div className="esi">
-              <div className="ring-wrap">
-                <div className="pulse-ring" /><div className="pulse-ring" /><div className="pulse-ring" />
-                <div className="orbit orbit1" /><div className="orbit orbit2" />
-                <div className="odot odot1" /><div className="odot odot2" /><div className="odot odot3" />
-                <div className="ring-bg">
-                  <svg className="icon-svg" width="34" height="34" viewBox="0 0 24 24"
-                    fill="none" stroke="currentColor" strokeWidth="1.5"
-                    strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                </div>
-              </div>
-              <p className="es-title">Open a <span className="es-hi">conversation</span></p>
-              <p className="es-sub">Select any chat on the left — your messages load instantly, right here.</p>
-              <div className="tdots"><span /><span /><span /></div>
-              <div className="es-div" />
-              <div className="es-pills">
-                <div className="pill">💬 Text</div>
-                <div className="pill">🖼 Images</div>
-                <div className="pill">🎤 Voice</div>
-                <div className="pill">📞 Audio call</div>
-                <div className="pill">📹 Video call</div>
-                <div className="pill">↩️ Replies</div>
-                <div className="pill">🔍 Search history</div>
-              </div>
-              <div className="es-div" />
-              <div className="es-stats">
-                <div className="es-stat"><span className="es-stat-num">⚡</span><span className="es-stat-lbl">Instant delivery</span></div>
-                <div className="es-stat"><span className="es-stat-num">🔔</span><span className="es-stat-lbl">Live updates</span></div>
-                <div className="es-stat"><span className="es-stat-num">🔒</span><span className="es-stat-lbl">Private &amp; secure</span></div>
-              </div>
-              <div className="tip-box">
-                <div className="tip-line"><span className="tip-dot" />Unread messages always rise to the top</div>
-                <div className="tip-line"><span className="tip-dot" />Use search to find any person instantly</div>
-                <div className="tip-line"><span className="tip-dot" />Long press a message to reply or react</div>
-              </div>
-              <div className="es-badge">
-                <span className="es-badge-dot" />
-                End-to-end private — only you and the other person can see this
-              </div>
+          <div className="mx-placeholder">
+            <div className="mx-placeholder-icon"><MessageSquare size={28} /></div>
+            <h2>Your messages</h2>
+            <p>Choose a conversation on the left to read and reply. New messages appear here instantly.</p>
+            <button type="button" className="pro-btn pro-btn-secondary" onClick={() => navigate("/discover")}>
+              <Compass size={15} /> Find people to message
+            </button>
+            <div className="mx-features" aria-label="What you can do in a chat">
+              <span><Mic size={14} /> Voice notes</span>
+              <span><Phone size={14} /> Voice calls</span>
+              <span><Video size={14} /> Video calls</span>
+              <span><CheckCheck size={14} /> Read receipts</span>
             </div>
           </div>
         )}
-      </div>
-
+      </section>
     </div>
   );
 };

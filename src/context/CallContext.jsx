@@ -1,364 +1,180 @@
-import React, { createContext, useState, useCallback, useContext, useRef } from "react";
+import React, { createContext, useState, useCallback, useRef, useMemo } from "react";
 import { useAuth } from "./AuthContext";
-import { useSocket } from "./SocketContext";
 
 /**
- * CallContext - Manages global WebRTC call state
- * 
- * Provides:
- * - currentCall: Active call information
- * - callHistory: Past calls
- * - callState: Current state (IDLE, RINGING, CONNECTING, CONNECTED, etc.)
- * - Methods to update call state
+ * CallContext — call *state* only. All signalling (socket emits) lives in
+ * useCallManager so every action is sent exactly once.
  */
-
 export const CallContext = createContext();
 
 const CALL_STATES = {
-  IDLE: "IDLE",                    // No call
-  INITIATING: "INITIATING",        // Initiating a call
-  RINGING: "RINGING",              // Incoming call ringing / Outgoing call ringing
-  CONNECTING: "CONNECTING",        // WebRTC negotiation
-  CONNECTED: "CONNECTED",          // Active call with media flowing
-  ENDED: "ENDED",                  // Call finished
-  REJECTED: "REJECTED",            // Call was rejected
-  CANCELLED: "CANCELLED",          // Call was cancelled
-  MISSED: "MISSED",                // Incoming call not answered
-  FAILED: "FAILED"                 // Connection failed
+  IDLE: "IDLE",
+  INITIATING: "INITIATING",
+  RINGING: "RINGING",
+  CONNECTING: "CONNECTING",
+  CONNECTED: "CONNECTED",
+  ENDED: "ENDED",
+  REJECTED: "REJECTED",
+  CANCELLED: "CANCELLED",
+  MISSED: "MISSED",
+  FAILED: "FAILED",
 };
 
-const CALL_TYPES = {
-  AUDIO: "audio",
-  VIDEO: "video"
-};
+const CALL_TYPES = { AUDIO: "audio", VIDEO: "video" };
+
+const LIVE_STATES = new Set([CALL_STATES.INITIATING, CALL_STATES.RINGING, CALL_STATES.CONNECTING, CALL_STATES.CONNECTED]);
+
+const newCallId = () =>
+  `call_${Date.now()}_${(crypto.randomUUID?.() || Math.random().toString(36).slice(2)).slice(0, 12)}`;
 
 export const CallProvider = ({ children }) => {
   const callManagerRef = useRef(null);
-  // Current active call
   const [currentCall, setCurrentCall] = useState(null);
-
-  // Call history for UI display
   const [callHistory, setCallHistory] = useState([]);
-
-  // Error state
   const [callError, setCallError] = useState(null);
-
-  // Human-readable call status message for UI
   const [callStatusMessage, setCallStatusMessage] = useState(null);
-
-  // Get user and socket from context
+  const currentCallRef = useRef(null);
+  currentCallRef.current = currentCall;
   const { user } = useAuth();
-  const { socket } = useSocket();
 
-  // Media constraints (can be adjusted for mobile vs desktop)
-  const [mediaConstraints, setMediaConstraints] = useState({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true
+  const patch = useCallback((changes) => {
+    setCurrentCall((prev) => (prev ? { ...prev, ...changes } : prev));
+  }, []);
+
+  const hasActiveCall = useCallback(() => {
+    const c = currentCallRef.current;
+    return !!c && LIVE_STATES.has(c.status);
+  }, []);
+
+  const initiateCall = useCallback(
+    (receiverId, receiverName, callType = CALL_TYPES.VIDEO, receiverImage = null) => {
+      if (hasActiveCall()) return null;
+      const callId = newCallId();
+      setCallError(null);
+      setCallStatusMessage(`Calling ${receiverName || ""}…`);
+      setCurrentCall({
+        callId,
+        type: callType,
+        status: CALL_STATES.INITIATING,
+        direction: "outgoing",
+        initiatorId: user?._id || null,
+        initiatorName: user?.name || null,
+        initiatorImage: user?.profilePicUrl || null,
+        receiverId,
+        receiverName,
+        receiverImage,
+        startTime: null,
+        duration: 0,
+        muted: false,
+        videoDisabled: false,
+        speakerOn: true,
+      });
+      return callId;
     },
-    video: {
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
-      facingMode: "user"
-    }
-  });
+    [user, hasActiveCall]
+  );
 
-  /**
-   * Initialize a new call
-   */
-  const initiateCall = useCallback((receiverId, receiverName, callType = CALL_TYPES.VIDEO, receiverImage = null) => {
-    console.log("📞 initiateCall called!");
-    console.log("  receiverId:", receiverId);
-    console.log("  receiverName:", receiverName);
-    console.log("  callType:", callType);
-    console.log("  receiverImage:", receiverImage);
-    console.log("  currentCall:", currentCall);
-    console.log("  user:", user);
-    console.log("  socket:", socket);
-    
-    // Allow new call if currentCall is null or if the call has ended
-    if (currentCall && currentCall.status !== CALL_STATES.ENDED && currentCall.status !== CALL_STATES.IDLE) {
-      console.error("❌ Cannot initiate call - another call is active:", currentCall);
-      return false;
-    }
-
-    console.log("✅ Creating new call...");
-    const callId = `call_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-    console.log("  Generated callId:", callId);
-
-    // Set immediate feedback for user - show calling status
-    const callTypeLabel = callType === CALL_TYPES.AUDIO ? 'Audio' : 'Video';
-    setCallStatusMessage(`📱 Calling ${receiverName}...`);
-    console.log(`📞 Setting UI status: Calling ${receiverName}...`);
-
-    setCurrentCall({
-      callId,
-      type: callType,
-      status: CALL_STATES.INITIATING,
-      initiatorId: user?._id || null,
-      initiatorName: user?.name || null,
-      initiatorImage: user?.profile_picture || null,
-      receiverId,
-      receiverName,
-      receiverImage: receiverImage,
-      direction: "outgoing",
-      startTime: null,
-      endTime: null,
-      duration: 0,
-      muted: false,
-      videoDisabled: false,
-      speakerOn: true,
-      remoteStream: null,
-      localStream: null
-    });
-
-    // do not Emit call initiated event to backend via socket— useCallManager does it
- 
-
-    return callId;
-  }, [currentCall, user, socket]);
-
-  /**
-   * Receive an incoming call
-   */
   const handleIncomingCall = useCallback((callData) => {
-    if (currentCall?.status !== CALL_STATES.IDLE && currentCall) {
-      console.warn("Incoming call ignored - another call is active");
-      return false;
-    }
-
+    if (hasActiveCall()) return false;
+    setCallError(null);
     setCurrentCall({
       ...callData,
       status: CALL_STATES.RINGING,
       direction: "incoming",
       startTime: null,
-      endTime: null,
       duration: 0,
       muted: false,
       videoDisabled: false,
       speakerOn: true,
-      remoteStream: null,
-      localStream: null
     });
-
     return true;
-  }, [currentCall]);
+  }, [hasActiveCall]);
 
-  /**
-   * Accept the current call
-   */
-  const acceptCall = useCallback(() => {
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return { ...prev, status: CALL_STATES.CONNECTING };
-    });
-  
-    
-    // Emit acceptance to backend via socket
-    if (socket && currentCall) {
-      socket.emit("callAccepted", {
-        callId: currentCall.callId,
-        acceptorId: user?._id,
-        timestamp: new Date().toISOString()
-      });
-      console.log("📤 Emitted callAccepted to socket");
-    }
-  }, [socket, currentCall, user]);
+  const setCallRinging = useCallback(() => patch({ status: CALL_STATES.RINGING }), [patch]);
+  const acceptCall = useCallback(() => patch({ status: CALL_STATES.CONNECTING }), [patch]);
+  const setCallConnecting = acceptCall;
 
-    const setCallConnecting = useCallback(() => {
-    setCurrentCall(prev => {
-        if (!prev) return prev;
-        return { ...prev, status: CALL_STATES.CONNECTING };
+  const setCallConnected = useCallback(() => {
+    setCurrentCall((prev) => {
+      if (!prev || prev.status === CALL_STATES.CONNECTED) return prev;
+      return { ...prev, status: CALL_STATES.CONNECTED, startTime: prev.startTime || new Date() };
     });
-}, []);
-  /**
-   * Reject the current incoming call
-   */
-  const rejectCall = useCallback((reason = "declined") => {
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return { ...prev, status: CALL_STATES.REJECTED, rejectReason: reason };
-    });
-    
-    // Emit rejection to backend via socket
-    if (socket && currentCall) {
-      socket.emit("callRejected", {
-        callId: currentCall.callId,
-        rejecterId: user?._id,
-        reason,
-        timestamp: new Date().toISOString()
-      });
-      console.log("📤 Emitted callRejected to socket");
-    }
-  }, [socket, currentCall, user]);
-
-  /**
-   * Call is now connected with media flowing
-   */
-  const setCallConnected = useCallback((localStream, remoteStream) => {
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        status: CALL_STATES.CONNECTED,
-        startTime: new Date(),
-        localStream,
-        remoteStream
-      };
-    });
+    setCallStatusMessage(null);
   }, []);
 
-  /**
-   * Update media state (mute/video toggle)
-   */
-  const toggleAudio = useCallback((muted) => {
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return { ...prev, muted };
-    });
-  }, []);
+  const rejectCall = useCallback((reason = "declined") => patch({ status: CALL_STATES.REJECTED, rejectReason: reason }), [patch]);
 
-  const toggleVideo = useCallback((disabled) => {
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return { ...prev, videoDisabled: disabled };
-    });
-  }, []);
+  const toggleAudio = useCallback((muted) => patch({ muted }), [patch]);
+  const toggleVideo = useCallback((videoDisabled) => patch({ videoDisabled }), [patch]);
+  const toggleSpeaker = useCallback((speakerOn) => patch({ speakerOn }), [patch]);
 
-  const toggleSpeaker = useCallback((enabled) => {
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return { ...prev, speakerOn: enabled };
-    });
-  }, []);
-
-  /**
-   * End the current call
-   */
   const endCall = useCallback(() => {
-    setCurrentCall(prev => {
+    setCurrentCall((prev) => {
       if (!prev) return prev;
-
       const endTime = new Date();
-      const duration = Math.floor((endTime - (prev.startTime || endTime)) / 1000);
-
-      // Add to history
-      setCallHistory(prevHistory => [
-        {
-          ...prev,
-          status: CALL_STATES.ENDED,
-          endTime,
-          duration
-        },
-        ...prevHistory.slice(0, 49) // Keep last 50 calls
-      ]);
-
-      // Emit end call to backend via socket
-      if (socket) {
-        socket.emit("callEnded", {
-          callId: prev.callId,
-          endedBy: user?._id,
-          duration,
-          timestamp: new Date().toISOString()
-        });
-        console.log("📤 Emitted callEnded to socket");
-      }
-
-      // Reset to null to allow new calls
+      const duration = prev.startTime ? Math.floor((endTime - prev.startTime) / 1000) : 0;
+      setCallHistory((h) => [{ ...prev, status: CALL_STATES.ENDED, endTime, duration }, ...h.slice(0, 49)]);
       return null;
     });
-  }, [socket, user]);
+  }, []);
 
-  /**
-   * Clear call state and go back to IDLE
-   */
   const clearCall = useCallback(() => {
     setCurrentCall(null);
     setCallError(null);
   }, []);
 
-  /**
-   * Set error
-   */
   const setError = useCallback((error) => {
     setCallError(error);
-    setCurrentCall(prev => {
-      if (!prev) return prev;
-      return { ...prev, status: CALL_STATES.FAILED };
-    });
-  }, []);
+    patch({ status: CALL_STATES.FAILED });
+  }, [patch]);
 
-  /**
-   * Update call duration (should be called periodically during active call)
-   */
   const updateDuration = useCallback(() => {
-    setCurrentCall(prev => {
-      if (!prev || !prev.startTime) return prev;
-      return {
-        ...prev,
-        duration: Math.floor((new Date() - prev.startTime) / 1000)
-      };
-    });
+    setCurrentCall((prev) =>
+      prev?.startTime ? { ...prev, duration: Math.floor((Date.now() - prev.startTime) / 1000) } : prev
+    );
   }, []);
 
-  /**
-   * Get call status string
-   */
-  const getCallStatus = useCallback(() => {
-    if (!currentCall) return CALL_STATES.IDLE;
-    return currentCall.status;
-  }, [currentCall]);
+  const getCallStatus = useCallback(() => currentCallRef.current?.status || CALL_STATES.IDLE, []);
 
-  /**
-   * Check if there's an active call
-   */
-  const hasActiveCall = useCallback(() => {
-    return currentCall && (
-      currentCall.status === CALL_STATES.CONNECTED ||
-      currentCall.status === CALL_STATES.CONNECTING ||
-      currentCall.status === CALL_STATES.INITIATING
-    );
-  }, [currentCall]);
-
-  const value = {
-    // State
-    callManagerRef,
-    currentCall,
-    callHistory,
-    callError,
-    callStatusMessage,
-    setCallStatusMessage,
-    mediaConstraints,
-    CALL_STATES,
-    CALL_TYPES,
-
-    // Call actions
-    initiateCall,
-    handleIncomingCall,
-    acceptCall,
-    answerCall: acceptCall, // Alias for acceptCall
-    setCallConnecting,
-    rejectCall,
-    setCallConnected,
-    endCall,
-    clearCall,
-    setError,
-
-    // Media controls
-    toggleAudio,
-    toggleVideo,
-    toggleSpeaker,
-
-    // Utility
-    updateDuration,
-    getCallStatus,
-    hasActiveCall
-  };
+  const value = useMemo(
+    () => ({
+      callManagerRef,
+      currentCall,
+      currentCallRef,
+      callHistory,
+      callError,
+      setCallError,
+      callStatusMessage,
+      setCallStatusMessage,
+      CALL_STATES,
+      CALL_TYPES,
+      initiateCall,
+      handleIncomingCall,
+      setCallRinging,
+      acceptCall,
+      answerCall: acceptCall,
+      setCallConnecting,
+      rejectCall,
+      setCallConnected,
+      endCall,
+      clearCall,
+      setError,
+      toggleAudio,
+      toggleVideo,
+      toggleSpeaker,
+      updateDuration,
+      getCallStatus,
+      hasActiveCall,
+    }),
+    [
+      currentCall, callHistory, callError, callStatusMessage, initiateCall, handleIncomingCall, setCallRinging,
+      acceptCall, setCallConnecting, rejectCall, setCallConnected, endCall, clearCall, setError, toggleAudio,
+      toggleVideo, toggleSpeaker, updateDuration, getCallStatus, hasActiveCall,
+    ]
+  );
 
   return <CallContext.Provider value={value}>{children}</CallContext.Provider>;
 };
 
 export { CALL_TYPES, CALL_STATES };
-
 export default CallContext;

@@ -12,7 +12,7 @@ html.theme-transitioning * {
 html {
   background-color: #f9fafb;
 }
-html[data-theme="Dark"] {
+html[data-mode="dark"] {
   background-color: #020617;
 }
 
@@ -38,10 +38,24 @@ input, textarea, select {
 }
 /* Root Colors */
 :root {
+  /* ── Brand: one blue family ─────────────────────────────────
+     50 #eef3fe · 100 #dbe5fd · 200 #bccdfa · 300 #86a2f3 · 400 #4f78e6
+     500 #2f5bd8 (primary) · 600 #2447b8 (hover) · 700 #1e3a9a · 900 #0f1f52 */
+  --brand-50:  #eef3fe;
+  --brand-100: #dbe5fd;
+  --brand-200: #bccdfa;
+  --brand-300: #86a2f3;
+  --brand-400: #4f78e6;
+  --brand-500: #2f5bd8;
+  --brand-600: #2447b8;
+  --brand-700: #1e3a9a;
+  --brand-900: #0f1f52;
+
   /* Primary Theme Colors */
-  --primary-color: #3b5ccb; /* Unified Primary Color */
-  --primary-rgb: 59, 92, 203;
-  --primary: #3055d1; /* Indigo-800 */
+  --primary-color: var(--brand-500);
+  --primary-rgb: 47, 91, 216;
+  --primary: var(--brand-500);
+  --primary-hover: var(--brand-600);
   --secondary: #1a294a; /* Slate-900 */
   --accent: var(--primary-color);
   --gold: rgb(223, 190, 61);
@@ -57,20 +71,20 @@ input, textarea, select {
     --ob-surface: #f4f6fd;
    --ob-surface-2: #edf0fb;
    --ob-shimmer: rgba(255,255,255,0.06);
-   --ob-niche-glow: rgba(59,92,203,0.18);
+   --ob-niche-glow: rgba(47,91,216,0.18);
    --ob-header-h1: #0e1a40;
-   --ob-mesh-1: rgba(59,92,203,0.07);
-   --ob-mesh-2: rgba(131,109,240,0.06);
+   --ob-mesh-1: rgba(47,91,216,0.07);
+   --ob-mesh-2: rgba(79,120,230,0.06);
 
   /* Animations */
   --animate-spin-slow: spin 3s linear infinite;
 
     --color-1: #fdfcfb;
   --color-2: #e2d1c3;
-  --color-3: #c2b3e4;
+  --color-3: #bccdfa;
   --color-4: #fae8f5;
   --color-5: #8fd3f4;
-  --color-6: #e6ebfa;
+  --color-6: #eef3fe;
   --radial-highlight: rgba(255, 255, 255, 0.2);
 
   /* Typography */
@@ -78,10 +92,10 @@ input, textarea, select {
   --text-main: #fdfdfd; /* Slate-50 */
   --text-secondary: #94a3b8; /* Slate-400 */
   --text-muted: #64748b; /* Slate-500 */
-  --text-accent-dark: #4338ca; /* Indigo-700 */
+  --text-accent-dark: #1e3a9a; /* Indigo-700 */
   /* story section */
      --story-ring-gap: rgba(15, 23, 42, 0.85);
-   --story-glow: rgba(59, 92, 203, 0.45);
+   --story-glow: rgba(47, 91, 216, 0.45);
    --story-shimmer: rgba(255, 255, 255, 0.07);
    --story-surface: rgba(27, 40, 71, 0.6);
    --story-text-dim: rgba(148, 163, 184, 0.7);
@@ -90,15 +104,15 @@ input, textarea, select {
   --bg-light: #1e293b; /* Slate-800 */
   --form-bg: rgba(27, 40, 71, 0.75);
   --input-bg: rgba(15, 23, 42, 0.6);
-  --hover-light: #c9d4f7; /* Indigo-50 */
+  --hover-light: #dbe5fd;
   --hover-subtle-bg: #f9fafb; /* Gray-50 */
-  --hover-dark: #809cf0;
+  --hover-dark: #86a2f3;
   --dark-indigo-gradient: linear-gradient(to right, var(--input-bg), var(--secondary));
   --inverse-dark-indigo-gradient: linear-gradient(to right, var(--secondary), var(--input-bg));
   --hover-gradient: linear-gradient(to right, var(--hover-light), var(--hover-dark));
   --inverse-hover-gradient: linear-gradient(to right, var(--hover-dark), var(--hover-light));
   --chat-custom-gradient: linear-gradient(to right, var(--color-6), var(--white));
-    --sidebar-full-width: 208px;   /* w-52 */
+    --sidebar-full-width: 224px;   /* w-56 */
   --sidebar-icon-width: 80px; 
   --scripture-custom-gradient: conic-gradient(
     from 90deg,
@@ -112,9 +126,9 @@ input, textarea, select {
   --input-border: #99b7e0;
   --input-shadow: 0 0 2px rgba(255, 255, 255, 0.6) !important;
 
-  --sf-glow: rgba(59, 92, 203, 0.55);
-  --sf-chip-bg-on: linear-gradient(135deg, #3055d1 0%, #6d4fd4 100%);
-  --sf-chip-border-on: rgba(59, 92, 203, 0.6);
+  --sf-glow: rgba(47, 91, 216, 0.55);
+  --sf-chip-bg-on: linear-gradient(135deg, #2f5bd8 0%, #1e3a9a 100%);
+  --sf-chip-border-on: rgba(47, 91, 216, 0.6);
 
   /* Effects */
   --backdrop-blur: blur(10px);
@@ -123,7 +137,7 @@ input, textarea, select {
 
   /* Button Colors */
   --btn-bg: var(--primary-color);
-  --btn-hover: #1e3a8a;
+  --btn-hover: var(--brand-600);
   --btn-text: #ffffff;
 
   /* Radius & Spacing */
@@ -163,13 +177,13 @@ input, textarea, select {
 }
 @media (min-width: 768px) {
   :root {
-    --sidebar-full-width: 224px; /* md:w-56 */
+    --sidebar-full-width: 240px; /* md:w-60 */
   }
 }
 
 @media (min-width: 1024px) {
   :root {
-    --sidebar-full-width: 240px; /* lg:w-60 */
+    --sidebar-full-width: 256px; /* lg:w-64 */
   }
 }
 /* ===== Global Scrollbar Styling ===== */
@@ -679,11 +693,6 @@ textarea {
 
 
 
-/* Leaflet CSS */
-.leaflet-container {
-  width: 100%;
-  height: 100vh; /* full viewport height */
-}
 
 
 
@@ -732,73 +741,21 @@ textarea {
 .page-container {
   min-width: 0;
   width: 100%;
-  max-width: 690px;  
+  /* Fluid: ~690px on desktop, shrinks smoothly with the viewport —
+     replaces eight hand-tuned max-width breakpoints. */
+  max-width: min(690px, 100%);
   margin: 0 auto;
-  padding: 0 2px; /* adjust padding separately */
+  padding: 0 2px;
   box-sizing: border-box;
 }
 
-
-
-
-@media (max-width: 1400px) {
-  .page-container {
-    max-width:650px;
-    /* background-color: brown; */
-  }
+@media (max-width: 639px) {
+  .page-container { padding: 0 0.5rem; }
 }
-
-@media (max-width: 900px) {
-  .page-container {
-    max-width:560px;
-    /* background-color: rgb(165, 42, 165); */
-  }
-}
-
-/* Large screens */
-@media (max-width: 800px) {
-  .page-container {
-    max-width:526px;
-    /* background-color: yellow; */
-  }
-}
-@media (max-width: 750px) {
-  .page-container {
-    max-width:479px;
-    /* background-color: rgba(143, 143, 4, 0.262); */
-  }
-}
-
- /* Medium tablets */
-@media (max-width: 700px) {
-  .page-container {
-    max-width: 458px;
-      /* background-color: blue;  */
-  }
-} 
-@media (max-width: 660px) {
-  .page-container {
-    max-width: 418px; 
-  }
-}
- /* Medium tablets */
-@media (max-width: 635px) {
-  .page-container {
-      max-width: 99%;
-     /* background-color: red;  */
-  }
-} 
-
-
-
 
 /* ================ TITLE =====================================*/
 
 
-@media (max-width: 638px) {
-
-
-}
 
 /* ===============================
    Generic app layout helpers
@@ -847,7 +804,6 @@ img, video {
 /* Small screens: slightly reduce base font-size for layout breathing room */
 @media (max-width: 480px) {
   html { font-size: 95%; }
-  .page-container { padding: 0 0.75rem; }
 }
 .gradient-hover:hover {
   background: var(--hover-gradient);
@@ -932,9 +888,6 @@ img, video {
 
 /* 📱 Phones: stack two images vertically & remove margins */
 @media (max-width: 480px) {
-  html{
-    font-size: 92%;
-  }
   .post-attachments-grid {
     display: flex;
     flex-direction: column; /* stack vertically */
@@ -1268,53 +1221,4 @@ img, video {
 }
 .animate-pulse-slow {
   animation: pulseSlow 3s infinite;
-}
-/* ===============================
-   Generic app layout helpers
-   These provide a consistent responsive structure across pages.
-   Use .app-layout > .app-main and .app-sidebar in components where applicable.
-================================= */
-.app-layout {
-  display: flex;
-  gap: 1rem;
-  align-items: flex-start;
-  justify-content: center;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.app-main {
-  flex: 1 1 0;
-  min-width: 0; /* allow children to shrink properly */
-  max-width: 100%;
-}
-
-.app-sidebar {
-  width: 320px;
-  flex: 0 0 320px;
-}
-
-/* Collapse sidebar on smaller screens and stack layout */
-@media (max-width: 1024px) {
-  .app-layout {
-    gap: 0.75rem;
-    padding: 0 0.5rem;
-  }
-
-  .app-sidebar {
-    display: none;
-  }
-}
-
-/* Make sure images and media are fluid by default */
-img, video {
-  max-width: 100%;
-  height: auto;
-  display: block;
-}
-
-/* Small screens: slightly reduce base font-size for layout breathing room */
-@media (max-width: 480px) {
-  html { font-size: 95%; }
-  .page-container { padding: 0 0.75rem; }
 }

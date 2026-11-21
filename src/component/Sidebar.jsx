@@ -1,13 +1,16 @@
 import React from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
+import { PenSquare } from "lucide-react";
 import assets from "../assets/assets";
-import "../styles/ui.css";
-import "../styles/sidebar-award.css"; // ← ADD THIS IMPORT
 import MenuItems from "./MenuItems";
-import { CirclePlus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import UserProfileButton from "./UserProfileButton";
 import { useSidebarTooltip } from "./shared/SidebarTooltipPortal";
+import useMediaQuery from "../hooks/useMediaQuery";
+import { MOBILE_QUERY } from "../constants/breakpoints";
+
+// Pages that need the room — the sidebar shows icons only there.
+const ICON_ONLY = ["/messages", "/settings", "/discover", "/profile"];
 
 const Sidebar = React.forwardRef(({ sidebarOpen, setSidebarOpen }, ref) => {
   const navigate = useNavigate();
@@ -15,104 +18,67 @@ const Sidebar = React.forwardRef(({ sidebarOpen, setSidebarOpen }, ref) => {
   const { user } = useAuth();
   const { showTooltip, hideTooltip } = useSidebarTooltip();
 
-  const isMessageTab   = location.pathname.startsWith('/messages');
-  const isSettingsTab  = location.pathname.startsWith('/settings');
-  const isDiscoveriesTab = location.pathname.startsWith('/discover');
-  const isProfileTab   = location.pathname.startsWith('/profile') || location.pathname === '/profile';
-  
-  const onlyIconPage = isMessageTab || isSettingsTab || isDiscoveriesTab || isProfileTab;
-  const paradigmShift = 635;
+  const collapsed = ICON_ONLY.some((p) => location.pathname.startsWith(p));
+  const isMobile = useMediaQuery(MOBILE_QUERY);
 
+  // Only react when the breakpoint is actually crossed (not on every resize,
+  // which fires when the mobile URL bar or keyboard changes the height).
   React.useEffect(() => {
-    const handleResize = () => {
-      if (window.innerWidth >= paradigmShift) {
-        setSidebarOpen(true);
-      } else {
-        setSidebarOpen(false);
-      }
-    };
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [setSidebarOpen]);
+    setSidebarOpen(!isMobile);
+  }, [isMobile, setSidebarOpen]);
 
+  // On mobile the sidebar is a drawer — close it after navigating.
   React.useEffect(() => {
-    if (window.innerWidth < paradigmShift) {
-      setSidebarOpen(false);
-    }
-  }, [location.pathname, setSidebarOpen]);
+    if (isMobile) setSidebarOpen(false);
+  }, [location.pathname, isMobile, setSidebarOpen]);
 
-  const handleCreatePostMouseEnter = (e) => {
-    if (onlyIconPage && e.currentTarget) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      showTooltip("Create Post", rect.right, rect.top + rect.height / 2);
-    }
+  const tip = (e, label) => {
+    if (!collapsed || !e.currentTarget) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    showTooltip(label, r.right + 8, r.top + r.height / 2);
   };
 
   return (
     <>
-      {/* ── Mobile overlay — enhanced with backdrop blur ── */}
-      {sidebarOpen && window.innerWidth < paradigmShift && (
-        <div
-          className="sidebar-overlay md:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
+      {sidebarOpen && isMobile && <div className="sb-overlay" onClick={() => setSidebarOpen(false)} />}
 
-      {/* ── SIDEBAR SHELL ── */}
-      <div
+      <aside
         ref={ref}
-        className={`
-          fixed top-0 left-0 z-[500] flex flex-col
-          transition-all duration-300 ease-in-out
-          sidebar-container
-          ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-          ${onlyIconPage ? 'w-20' : 'w-52 md:w-56 lg:w-60'}
-          h-screen overflow-hidden
-        `}
+        className={`sb ${collapsed ? "is-collapsed w-20" : "w-56 md:w-60 lg:w-64"} ${isMobile && sidebarOpen ? "is-drawer" : ""} ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+        aria-label="Main navigation"
       >
-        {/* Aurora decorative blob */}
-        <div className="sidebar-aurora-blob" />
-
-        {/* ── LOGO ── */}
-        <div className="sidebar-logo-zone">
-          <img
-            onClick={() => navigate('/')}
-            src={assets.logo}
-            alt="Logo"
-            className={`logo cursor-pointer mb-0 transition-all ${onlyIconPage ? 'w-25 h-8' : 'w-20 h-10'}`}
-          />
+        <div className="sb-brand" onClick={() => navigate("/")} role="link" tabIndex={0}
+          onKeyDown={(e) => e.key === "Enter" && navigate("/")}>
+          <img src={assets.logo} alt="SpringsCircle" />
+          {!collapsed && <span>SpringsCircle</span>}
         </div>
 
-        {/* Prismatic shimmer divider */}
-        <hr className="sidebar-hr" />
-
-        {/* ── NAV ITEMS ── */}
-        <div className={`w-full pt-0 pb-2 flex-1 flex flex-col overflow-y-auto no-scrollbar ${onlyIconPage ? 'items-center px-2' : 'px-2'}`}>
-          <MenuItems setSidebarOpen={setSidebarOpen} />
-
-          {/* Create Post CTA */}
+        {/* Always visible, right under the logo */}
+        <div className="sb-cta">
           <Link
             to="/create-post"
-            className={`create-post ${onlyIconPage ? 'icon-only' : 'w-full'} mt-3`}
-            onMouseEnter={handleCreatePostMouseEnter}
+            className="pro-btn pro-btn-primary pro-btn-block"
+            onMouseEnter={(e) => tip(e, "Create post")}
             onMouseLeave={hideTooltip}
+            aria-label="Create post"
           >
-            <CirclePlus className="w-5 h-5 shrink-0" />
-            {!onlyIconPage && <span>Create Post</span>}
+            <PenSquare size={17} />
+            {!collapsed && <span>Create post</span>}
           </Link>
         </div>
 
-        {/* ── USER PROFILE FOOTER ── */}
-        <div className={`sidebar-footer ${onlyIconPage ? 'flex justify-center' : ''}`}>
-          <UserProfileButton
-            user={user}
-            isCollapsed={onlyIconPage}
-            showTooltip={showTooltip}
-            hideTooltip={hideTooltip}
-          />
-        </div>
-      </div>
+        <nav className="sb-nav">
+          <MenuItems setSidebarOpen={setSidebarOpen} collapsed={collapsed} />
+        </nav>
+
+        {user && (
+          <div className="sb-footer">
+            <UserProfileButton isCollapsed={collapsed} showTooltip={showTooltip} hideTooltip={hideTooltip} />
+          </div>
+        )}
+      </aside>
     </>
   );
 });

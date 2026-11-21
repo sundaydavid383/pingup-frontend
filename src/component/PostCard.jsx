@@ -8,8 +8,9 @@ import {
   MessageCircle,
   X,
   MoreVertical,
+  Users,
 } from "lucide-react";
-import { FaHeart, FaUsers } from "react-icons/fa";
+import { FaHeart } from "react-icons/fa";
 import moment from "moment";
 import DOMPurify from "dompurify";
 import { useNavigate } from "react-router-dom";
@@ -28,9 +29,10 @@ import VoiceNoteCard from "./shared/VoiceNoteCard";
 import { useGlobalVideo } from "../context/GlobalVideoContext";
 import "../styles/postcard.css";
 import SharedBanner from "./SharedBanner";
+import formatCount from "../utils/formatCount";
 
 
-const PostCard = ({ post,
+const PostCardInner = ({ post,
   setFeeds,
   onShare,
   onImageClick,
@@ -39,8 +41,6 @@ const PostCard = ({ post,
   const navigate = useNavigate();
   const { user: currentUser, token } = useAuth() || {};
   const userId = currentUser?._id;
-
-  if (!post) return null;
 
   const [isFollowing, setIsFollowing] = useState(() => {
     if (!currentUser || !currentUser.following) return false;
@@ -259,6 +259,17 @@ const contentToShow = isExpanded || !shouldTruncate
     setShowConfirm(false);
   };
 
+  // Hide this post and teach the feed to show less like it.
+  const handleNotInterested = async () => {
+    try {
+      await axiosBase.post(`/api/posts/${post._id}/not-interested`);
+      setFeeds?.((prev) => prev.filter((p) => String(p._id) !== String(post._id)));
+      showAlert?.("Got it — you'll see fewer posts like this.", "success");
+    } catch {
+      showAlert?.("Couldn't update your feed. Try again.", "error");
+    }
+  };
+
   const handleDeletePost = async () => {
     if (!userId) return navigate("/signin");
 
@@ -376,7 +387,7 @@ const youTubeUrl = getYouTubeEmbedUrl(post);
 
 
 return (
-    <div className="pc-root space-y-0" style={{ overflow: "visible", position: "relative" }}>
+    <article className="pc-root" style={{ overflow: "visible" }}>
 
       <SharedBanner sharedBy={post.sharedForMe ? post.sharedBy : null} />
       {/* Header */}
@@ -392,14 +403,15 @@ return (
               size={48}
             />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1 truncate">
+          <div className="pc-author-text">
+            <div className="pc-author-line">
               <span className="pc-author-name">{post.user?.full_name}</span>
-              <BadgeCheck className="w-4 h-4 flex-shrink-0" style={{ color: "var(--primary)" }} />
+              <BadgeCheck className="pc-verified" />
             </div>
-            <div className="pc-author-handle">
-              @{post.user?.username}
-              <p className="pc-author-time">{moment(post.createdAt).fromNow()}</p>
+            <div className="pc-author-meta">
+              <span>@{post.user?.username}</span>
+              <span className="pc-meta-dot" aria-hidden="true" />
+              <time dateTime={post.createdAt}>{moment(post.createdAt).fromNow()}</time>
             </div>
           </div>
         </div>
@@ -411,6 +423,7 @@ return (
           handleFollow={handleFollow}
           handleBlock={handleBlock}
           handleDeletePost={handleDeletePost}
+          handleNotInterested={typeof setFeeds === "function" ? handleNotInterested : undefined}
         />
       </div>
 
@@ -420,7 +433,7 @@ return (
           <div dangerouslySetInnerHTML={{ __html: processedContent }} />
           {shouldTruncate && (
             <button onClick={() => setIsExpanded(!isExpanded)} className="pc-read-more">
-              {isExpanded ? "Read Less" : "Read More"}
+              {isExpanded ? "Show less" : "…see more"}
             </button>
           )}
         </div>
@@ -443,24 +456,22 @@ return (
 
       {/* Audio Attachments */}
       {audioAttachments.length > 0 && audioAttachments.map((file, index) => (
-        <VoiceNoteCard
-          key={file.url || index}
-          audioUrl={file.url}
-          ref={(el) => { if (el) audioRefs.current[file.url] = el; }}
-        />
+        <div className="pc-audio" key={file.url || index}>
+          <VoiceNoteCard
+            audioUrl={file.url}
+            ref={(el) => { if (el) audioRefs.current[file.url] = el; }}
+          />
+        </div>
       ))}
 
       {/* Non-audio Attachments */}
       {nonAudioAttachments?.length > 0 && (
         <div
-  className={`w-full gap-2
-    ${hasVideoAttachment ? "bg-black" : ""}
-    ${nonAudioAttachments.length === 1 ? "block" : ""}
-    ${nonAudioAttachments.length === 2 ? "grid grid-cols-2 max-w-[900px] mx-auto" : ""}
-    ${nonAudioAttachments.length === 3 ? "grid grid-cols-2" : ""}
-    ${nonAudioAttachments.length >= 4 ? "grid grid-cols-2" : ""}
-  `}
->
+          className={`pc-media-grid
+            ${nonAudioAttachments.length === 1 ? "is-single" : "is-multi"}
+            ${hasVideoAttachment ? "has-video" : ""}
+          `}
+        >
           {nonAudioAttachments.map((file, index) => {
             const count = nonAudioAttachments.length;
             const single = count === 1;
@@ -480,36 +491,22 @@ return (
             else if (isLandscapeShaped) maxHeight = "350px";
             else maxHeight = "450px";
 
-            let widthClass = "w-full";
-            if (count === 2) widthClass = "w-1/2";
-            else if (count === 3) widthClass = index < 2 ? "w-1/2" : "w-full lg:w-[70%] mx-auto";
-            else if (count === 4) widthClass = "w-1/2";
-
-            let portraitWidthClass = "";
-            if (isPortraitVideo) {
-              portraitWidthClass = single ? "max-w-[420px] mx-auto" : "max-w-[380px] mx-auto";
-            }
-
             return (
               <div
-  key={index}
-  onClick={(e) => { e.stopPropagation(); if (isImage) onImageClick(index); }}
-  className={`relative cursor-pointer
-    ${isVideo ? "overflow-hidden" : ""}
-    ${isYouTube ? "" : "overflow-hidden"}
-    ${isVideo || isYouTube ? "bg-black" : "bg-gray-100"}
-    ${single ? "rounded-xl" : "rounded-md"}
-    ${isLastOfThree ? "col-span-2 mx-auto max-w-[70%]" : ""}
-    ${portraitWidthClass}
-  `}
-  style={{}}
->
+                key={index}
+                onClick={(e) => { e.stopPropagation(); if (isImage) onImageClick(index); }}
+                className={`pc-media-item
+                  ${isVideo ? "is-video" : ""}
+                  ${isYouTube ? "is-youtube" : ""}
+                  ${isLastOfThree ? "span-full" : ""}
+                `}
+              >
                 {isImage && (
                   <img
                     src={file.url}
                     alt={`attachment-${index}`}
-                    className={`w-full h-full rounded-md ${isMobileShaped ? "object-contain" : "object-cover"}`}
-                    style={{ maxHeight, width: "auto", maxWidth: "100%", height: "auto", margin: "auto", userSelect: "none" }}
+                    className={isMobileShaped || single ? "object-contain" : "object-cover"}
+                    style={{ maxHeight, userSelect: "none", aspectRatio: single ? undefined : isLastOfThree ? "2 / 1" : "1 / 1" }}
                     draggable={false}
                     onContextMenu={(e) => e.preventDefault()}
                   />
@@ -530,7 +527,7 @@ return (
                 )}
 
 {isYouTube && (
-  <div style={{ position: "relative", width: "100%", paddingBottom: "56.25%", height: 0, borderRadius: "8px", overflow: "hidden" }}>
+  <div style={{ position: "relative", width: "100%", paddingBottom: "56.25%", height: 0, overflow: "hidden" }}>
     <iframe
       src={file.embedUrl || file.url || `https://www.youtube.com/embed/${file.youtubeId}?rel=0&modestbranding=1`}
       title={`youtube-${index}`}
@@ -547,30 +544,35 @@ return (
       )}
 
       {/* Actions */}
-      <div className="pc-divider" />
       <div className="pc-actions">
 
         {/* Like group */}
-        <div className="relative flex items-center">
-          <div
+        <div className="pc-like-group">
+          <button
+            type="button"
             onClick={handleLike}
-            className={`pc-action ${liked ? "liked" : ""} ${likeLoading ? "opacity-50 pointer-events-none" : ""}`}
+            aria-pressed={liked}
+            aria-label={liked ? "Unlike" : "Like"}
+            className={`pc-action ${liked ? "liked" : ""} ${likeLoading ? "is-busy" : ""}`}
           >
             {liked ? (
-              <FaHeart className="w-4 h-4 pc-like-icon-active" />
+              <FaHeart className="pc-like-icon-active" />
             ) : (
-              <HeartOutline className="w-4 h-4" />
+              <HeartOutline />
             )}
-            <span className="pc-action-count">{likesCount}</span>
-          </div>
+            <span className="pc-action-count">{formatCount(likesCount)}</span>
+          </button>
 
           {/* People who liked */}
-          <div
+          <button
+            type="button"
             onClick={(e) => { e.stopPropagation(); handleShowLikes(post._id); }}
             className="pc-likes-peek"
+            aria-label="See who liked this"
+            title="See who liked this"
           >
-            <FaUsers className="w-3 h-3 text-gray-500" />
-          </div>
+            <Users />
+          </button>
         </div>
 
         {/* Dislike */}
@@ -597,25 +599,30 @@ return (
           setDisliked={setDisliked}
           dislikesCount={dislikesCount}
           setDislikesCount={setDislikesCount}
+          variant="postcard"
         />
 
         {/* Comment */}
-        <div
+        <button
+          type="button"
           onClick={() => setShowCommentsSection((s) => !s)}
-          className={`pc-action ${showCommentsSection ? "liked" : ""}`}
-          style={showCommentsSection ? { color: "var(--primary)", background: "rgba(var(--primary-rgb),0.07)", borderColor: "rgba(var(--primary-rgb),0.2)" } : {}}
+          aria-expanded={showCommentsSection}
+          aria-label="Comments"
+          className={`pc-action ${showCommentsSection ? "active" : ""}`}
         >
-          <MessageCircle className="w-4 h-4" />
-          <span className="pc-action-count">{commentsCount}</span>
-        </div>
+          <MessageCircle />
+          <span className="pc-action-count">{formatCount(commentsCount)}</span>
+        </button>
 
         {/* Share */}
         <button
+          type="button"
           onClick={(e) => { e.stopPropagation(); onShare(); }}
+          aria-label="Share"
           className="pc-action"
         >
-          <Share2 className="w-4 h-4" />
-          <span className="pc-action-count">{post.sharesCount}</span>
+          <Share2 />
+          <span className="pc-action-count">{formatCount(post.sharesCount)}</span>
         </button>
       </div>
 
@@ -639,19 +646,19 @@ return (
       {showLikesBar && (
         <div ref={likeBarRef} className="pc-likes-popup">
           <div className="pc-likes-popup-header">
-            <h4 className="pc-likes-popup-title">People who liked this</h4>
-            <button className="pc-likes-popup-close" onClick={() => setShowLikesBar(false)}>
-              <X className="w-3 h-3 text-gray-500" />
+            <h4 className="pc-likes-popup-title">Liked by</h4>
+            <button className="pc-likes-popup-close" onClick={() => setShowLikesBar(false)} aria-label="Close">
+              <X className="w-4 h-4" />
             </button>
           </div>
 
           {loadingLikes ? (
-            <div className="flex flex-col items-center justify-center py-6 text-gray-500">
-              <div className="w-6 h-6 border-2 border-gray-300 border-t-blue-500 rounded-full animate-spin mb-2" />
-              <p className="text-sm">Loading likes...</p>
+            <div className="flex flex-col items-center justify-center py-6 text-slate-500">
+              <div className="w-5 h-5 border-2 border-slate-200 border-t-slate-600 rounded-full animate-spin mb-2" />
+              <p className="text-[13px]">Loading…</p>
             </div>
           ) : likesList.length === 0 ? (
-            <p className="text-gray-500 text-sm">No likes yet.</p>
+            <p className="pc-likes-popup-empty">No likes yet.</p>
           ) : (
             likesList.map((l, idx) => (
               <div key={idx} onClick={() => navigate(`/profile/${l._id}`)} className="pc-likes-popup-item">
@@ -669,8 +676,12 @@ return (
           )}
         </div>
       )}
-    </div>
+    </article>
   );
 };
+
+// The empty-post check lives in this wrapper so PostCardInner's hooks always
+// run in the same order (an early return before hooks crashes React).
+const PostCard = (props) => (props.post ? <PostCardInner {...props} /> : null);
 
 export default PostCard;

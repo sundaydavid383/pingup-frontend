@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { Megaphone, X, Globe, PenLine } from "lucide-react";
+import { Megaphone, X, PenLine } from "lucide-react";
 import axios from "axios";
 import Loading from "../component/shared/Loading";
 import StoriesBar from "../component/StoriesBar";
@@ -11,7 +11,6 @@ import PostViewer from "../component/PostViewer";
 import PostWrapper from "../component/shared/PostWrapper";
 import MediaViewer from "../component/shared/MediaViewer";
 import ShareModal from "../component/ShareModal";
-import LiveMapModal from "../component/LiveMapModal";
 import PostCardSkeleton from "../component/shared/PostCardSkeleton";
 import RightSidebar from "../component/RightSidebar";
 import assets from "../assets/assets";
@@ -21,6 +20,7 @@ import CustomAlert from "../component/shared/CustomAlert";
 import { EmptyFeed } from "../component/staterep/EmptyFeed";
 import CreatePostTrigger from "../component/shared/CreatePostTrigger";
 import DailyGuidance from "../component/accountability/DailyGuidance";
+import "../styles/postcard.css";
 // ✅ Use your existing socket from SocketContext
 import { useSocket } from "../context/SocketContext";
 
@@ -30,7 +30,7 @@ import { useSocket } from "../context/SocketContext";
 // import useInView from "../hooks/useInView";
 
 const Feed = () => {
-  const { user, token, sponsors } = useAuth();
+  const { user, token } = useAuth();
   const BASE = import.meta.env.VITE_SERVER;
 
   const [feeds, setFeeds] = useState([]);
@@ -47,7 +47,6 @@ const Feed = () => {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState(0);
   const [currentPost, setCurrentPost] = useState(null);
-  const [showLiveMap, setShowLiveMap] = useState(false);
   const [sharesCount, setSharesCount] = useState(0);
   const [alert, setAlert] = useState({ show: false, message: "", type: "info" });
   const [newPostsBanner, setNewPostsBanner] = useState(false);
@@ -305,11 +304,11 @@ useEffect(() => {
   }, [feeds]);
 
   return (
-    <div className="w-full min-h-screen no-scrollbar bg-[var(--off-white)] flex justify-center relative overflow-x-hidden">
-      <div className="w-full max-w-[100vw] no-scrollbar flex flex-wrap gap-0 px-0 sm:px-0">
+    <div className="w-full h-full no-scrollbar bg-[var(--off-white)] flex justify-center relative overflow-hidden">
+      <div className="w-full h-full no-scrollbar flex gap-0">
         <main
           ref={mainRef}
-          className="page-container flex-1 h-screen overflow-y-scroll py-8 mx-auto box-border overflow-x-hidden
+          className="page-container flex-1 h-full overflow-y-auto py-4 sm:py-8 mx-auto box-border overflow-x-hidden
             [&::-webkit-scrollbar]:hidden no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none]"
         >
           <RefreshButton
@@ -319,45 +318,31 @@ useEffect(() => {
           />
 
           {newPostsBanner && (
-            <div
-              onClick={handleRefresh}
-              className="sticky top-2 z-30 mx-auto w-fit cursor-pointer mb-3
-                bg-[var(--primary)] text-white text-sm font-semibold
-                px-4 py-2 rounded-full shadow-lg flex items-center gap-2
-                hover:bg-[var(--primary-dark)] transition-all animate-bounce-once"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 10l7-7m0 0l7 7m-7-7v18" />
+            <button type="button" onClick={handleRefresh} className="feed-pill feed-pill--new">
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.25} d="M5 10l7-7m0 0l7 7m-7-7v18" />
               </svg>
-              New posts available — tap to refresh
-            </div>
+              New posts
+            </button>
           )}
 
           <StoriesBar />
 
           {error && (
-            <div className="bg-red-100 text-red-600 p-2 rounded-md text-sm mb-4">
-              {error}
-            </div>
+            <div className="feed-pill feed-pill--error">{error}</div>
           )}
 
           {user && (
-            <div className="max-w-[500px] mx-auto px-4">
+            <div className="max-w-[500px] mx-auto px-2 sm:px-4">
               <DailyGuidance user={user} />
             </div>
           )}
 
-          <CreatePostTrigger />
+          <div className="max-w-[500px] mx-auto">
+            <CreatePostTrigger />
+          </div>
 
-          <button
-            onClick={() => setShowLiveMap(true)}
-            className="fixed bottom-6 right-6 z-40 bg-[var(--primary-color)] text-white p-4 rounded-full shadow-lg"
-            title="View Live Map"
-          >
-            <Globe className="w-5 h-5" />
-          </button>
-
-          <div className="space-y-6 py-5 no-scrollbar pb-25 relative max-w-[500px] mx-auto">
+          <div className="space-y-4 py-4 no-scrollbar pb-25 relative max-w-[500px] mx-auto">
             {loadingInitial ? (
               <PostCardSkeleton />
             ) : feeds?.length === 0 ? (
@@ -413,8 +398,8 @@ useEffect(() => {
           )}
         </main>
 
-        <RightSidebar sponsors={sponsors} loading={!sponsors} />
-        <MediumSidebarToggle sponsors={sponsors} />
+        <RightSidebar />
+        <MediumSidebarToggle />
 
         {viewerOpen && (
           <MediaViewer
@@ -441,7 +426,6 @@ useEffect(() => {
           />
         )}
 
-        <LiveMapModal open={showLiveMap} onClose={() => setShowLiveMap(false)} />
 
         {showShareModal && currentPost && (
           <ShareModal

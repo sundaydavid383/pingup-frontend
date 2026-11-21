@@ -35,7 +35,7 @@ const [hasInitialized, setHasInitialized] = useState(false);
     const lastObserverEmit = useRef(0); // timestamp of last observer batch emit
     const scrollStopTimer = useRef(null); // ✅ FIX: add missing ref
 
-    const debugEnabled = process.env.NODE_ENV === "development";
+    const debugEnabled = import.meta.env.DEV;
         // Stable identity on purpose: this function must NOT depend on lastSeenMessage/
         // unseenBelowCount/hasInitialized. Those change every time a message gets marked
         // seen, which was tearing down and rebuilding everything downstream (including

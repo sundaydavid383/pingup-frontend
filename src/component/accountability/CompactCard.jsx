@@ -182,9 +182,9 @@ const HoverPanel = ({ task, anchorRect, onToggleStatus, onStartReflect, onStartC
                 display: 'flex', alignItems: 'center', gap: '4px',
                 padding: '4px 10px', borderRadius: '8px',
                 fontSize: '11px', fontWeight: 600, cursor: 'pointer',
-                background: 'rgba(139,92,246,0.08)',
-                border: '1px solid rgba(139,92,246,0.22)',
-                color: '#8b5cf6',
+                background: 'rgba(79,120,230,0.08)',
+                border: '1px solid rgba(79,120,230,0.22)',
+                color: 'var(--brand-400)',
               }}
             >
               <FiMoon size={11} /> Reflect

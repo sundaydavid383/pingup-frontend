@@ -1,256 +1,173 @@
-import React, { useState } from 'react';
-import Header from '@/component/Admin/Header';
-import Breadcrumb from '@/component/Admin/Breadcrumb';
-import Card from '@/component/Admin/Card';
-import StatCard from '@/component/Admin/StatCard';
-import Badge from '@/component/Admin/Badge';
-import Button from '@/component/Admin/Button';
-import Modal from '@/component/Admin/Modal';
-import Toast from '@/component/Admin/Toast';
-import {
-  Users,
-  FileText,
-  Users2,
-  Heart,
-  AlertCircle,
-  UserPlus,
-  BarChart3,
-  TrendingUp,
-  MessageSquare,
-} from 'lucide-react';
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { mockMembers, mockPosts, memberGrowthData, postActivityData } from '@/data/adminMockData';
+import React, { useEffect, useState } from "react";
+import { useTheme } from "../../context/ThemeContext";
+import { Link } from "react-router-dom";
+import { Users, FileText, Flag, ShieldAlert, Radio, PhoneCall, Table2, BarChart3 } from "lucide-react";
+import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { PageHeader, Panel, Stat, Trend, Avatar, Badge, ErrorBox, SkeletonRows, Empty, useAdminQuery, timeAgo } from "../../component/Admin/ui";
 
-const recentActivity = [
-  { id: 1, action: 'New member joined', user: 'Blessing Adeyemi', time: '2 hours ago', type: 'member' },
-  { id: 2, action: 'Post flagged for review', content: 'Test inappropriate content', time: '3 hours ago', type: 'flag' },
-  { id: 3, action: 'Group created', group: 'Outreach Team', time: '5 hours ago', type: 'group' },
-  { id: 4, action: 'Prayer request submitted', requester: 'Anonymous', time: '6 hours ago', type: 'prayer' },
-  { id: 5, action: 'New admin invited', admin: 'Grace Okonkwo', time: '1 day ago', type: 'admin' },
-];
+// Chart colours come from the active theme (charts need real colour values,
+// so we read the CSS variables and refresh them when the theme changes).
+const readVar = (name, fallback) =>
+  (typeof window !== "undefined" && getComputedStyle(document.documentElement).getPropertyValue(name).trim()) || fallback;
+function useChartColors() {
+  const { currentTheme } = useTheme();
+  const [colors, setColors] = useState(null);
+  useEffect(() => {
+    // wait a frame so the new theme's variables are applied first
+    const id = requestAnimationFrame(() => setColors({
+      series: readVar("--primary", "#2f5bd8"),
+      grid: readVar("--pro-border", "#e5e7eb"),
+      axis: readVar("--pro-muted", "#64748b"),
+      ink: readVar("--pro-text", "#0f172a"),
+      surface: readVar("--pro-surface", "#ffffff"),
+    }));
+    return () => cancelAnimationFrame(id);
+  }, [currentTheme]);
+  return colors || { series: "#2f5bd8", grid: "#e5e7eb", axis: "#64748b", ink: "#0f172a", surface: "#ffffff" };
+}
+
+const ChartTip = ({ active, payload, label, unit }) =>
+  active && payload?.length ? (
+    <div className="ad-chart-tip">
+      {label}
+      <b>{payload[0].value.toLocaleString()} {unit}</b>
+      {payload[0].payload.signups !== undefined && <span>+{payload[0].payload.signups} joined</span>}
+    </div>
+  ) : null;
+
+/** Chart with a table toggle so the numbers are never chart-only. */
+function ChartPanel({ title, rows, columns, children }) {
+  const [table, setTable] = useState(false);
+  return (
+    <Panel
+      title={title}
+      aside={
+        <button className="ad-icon-btn" onClick={() => setTable(!table)} aria-label={table ? "Show chart" : "Show table"} title={table ? "Show chart" : "Show table"}>
+          {table ? <BarChart3 size={15} /> : <Table2 size={15} />}
+        </button>
+      }
+    >
+      {table ? (
+        <div className="ad-table-wrap">
+          <table className="ad-table">
+            <thead><tr>{columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+            <tbody>{rows.map((r, i) => <tr key={i}>{columns.map((c) => <td key={c.key}>{r[c.key]}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      ) : (
+        <div style={{ height: 260 }}>{children}</div>
+      )}
+    </Panel>
+  );
+}
 
 export default function AdminDashboard() {
-  const [showAnnounceModal, setShowAnnounceModal] = useState(false);
-  const [showFlagModal, setShowFlagModal] = useState(false);
-  const [showAdminModal, setShowAdminModal] = useState(false);
-  const [toast, setToast] = useState(null);
-
-  const totalMembers = mockMembers.length;
-  const activeMembers = mockMembers.filter((m) => m.status === 'Active').length;
-  const flaggedPosts = mockPosts.filter((p) => p.isFlagged).length;
-  const thisWeekPosts = mockPosts.length;
-  const newSignups = 12;
-  const activeGroups = 4;
-  const prayerRequestsToday = 3;
-
-  const handleQuickAction = (action) => {
-    setToast({ message: `${action} initiated!`, type: 'success' });
-  };
+  const C = useChartColors();
+  const SERIES = C.series;
+  const GRID = C.grid;
+  const AXIS = { stroke: C.axis, fontSize: 12, tickLine: false, axisLine: false };
+  const { data, loading, error, reload } = useAdminQuery("/api/admin/stats");
+  const t = data?.totals || {};
 
   return (
     <>
-      <Header title="Dashboard" />
-      <div className="p-6 lg:p-8">
-        <Breadcrumb items={[{ label: 'Overview' }]} />
+      <PageHeader eyebrow="Overview" title="How the circle is doing" desc="Live numbers from members, posts and moderation." />
 
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-          <StatCard
-            title="Total Members"
-            value={totalMembers}
-            icon={<Users size={24} />}
-            trend={{ value: 15, direction: 'up' }}
-          />
-          <StatCard
-            title="Posts This Week"
-            value={thisWeekPosts}
-            icon={<FileText size={24} />}
-            trend={{ value: 8, direction: 'up' }}
-          />
-          <StatCard
-            title="Active Groups"
-            value={activeGroups}
-            icon={<Users2 size={24} />}
-            trend={{ value: 2, direction: 'up' }}
-          />
-          <StatCard
-            title="Prayer Requests Today"
-            value={prayerRequestsToday}
-            icon={<Heart size={24} />}
-          />
-          <StatCard
-            title="Flagged Content"
-            value={flaggedPosts}
-            icon={<AlertCircle size={24} />}
-            trend={{ value: 1, direction: 'up' }}
-          />
-          <StatCard
-            title="New Sign-ups This Month"
-            value={newSignups}
-            icon={<UserPlus size={24} />}
-            trend={{ value: 25, direction: 'up' }}
-          />
-        </div>
-
-        {/* Charts Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          {/* Member Growth Chart */}
-          <Card>
-            <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <TrendingUp size={20} />
-              Member Growth (Last 6 Months)
-            </h3>
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={memberGrowthData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="month" stroke="#6b7280" />
-                <YAxis stroke="#6b7280" />
-                <Tooltip />
-                <Legend />
-                <Line
-                  type="monotone"
-                  dataKey="members"
-                  stroke="#1e40af"
-                  strokeWidth={2}
-                  dot={{ fill: '#1e40af' }}
-                  activeDot={{ r: 6 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </Card>
-
-          {/* Post Activity Chart */}
-          <Card>
-            <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">
-              <BarChart3 size={20} />
-              Post Activity (Last 7 Days)
-            </h3>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={postActivityData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                <XAxis dataKey="day" stroke="#6b7280" />
-                <YAxis stroke="#6b7280" />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="posts" fill="#1e40af" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </Card>
-        </div>
-
-        {/* Recent Activity Feed */}
-        <Card className="mb-8">
-          <h3 className="text-lg font-bold text-gray-900 mb-4">Recent Activity (Last 5)</h3>
-          <div className="space-y-3">
-            {recentActivity.map((activity) => (
-              <div key={activity.id} className="flex items-start gap-4 p-3 bg-gray-50 rounded-lg hover:bg-gray-100">
-                <div className="w-10 h-10 bg-[#1e40af] rounded-full flex items-center justify-center text-white flex-shrink-0">
-                  <MessageSquare size={16} />
-                </div>
-                <div className="flex-1">
-                  <p className="text-gray-900 font-medium">{activity.action}</p>
-                  <p className="text-sm text-gray-600">
-                    {activity.user || activity.content || activity.group || activity.requester || activity.admin}
-                  </p>
-                </div>
-                <span className="text-xs text-gray-500 flex-shrink-0">{activity.time}</span>
-              </div>
-            ))}
+      {error ? <Panel><ErrorBox message={error} onRetry={reload} /></Panel> : (
+        <>
+          <div className="ad-grid ad-grid-stats">
+            <Stat label="Members" icon={Users} value={loading ? "…" : t.members?.toLocaleString()} sub={<><span>+{t.newMembers30 ?? 0} in 30 days · </span><Trend value={t.newMembersTrend} /></>} />
+            <Stat label="Online now" icon={Radio} tone="ink" value={loading ? "…" : t.onlineNow} sub={`${t.activeCalls ?? 0} call${t.activeCalls === 1 ? "" : "s"} in progress`} />
+            <Stat label="Posts this week" icon={FileText} value={loading ? "…" : t.postsWeek} sub={<Trend value={t.postsTrend} suffix="vs last week" />} />
+            <Stat label="Flagged posts" icon={Flag} tone={t.flaggedPosts ? "warn" : undefined} value={loading ? "…" : t.flaggedPosts} sub={<Link to="/admin/flagged">Review queue →</Link>} />
+            <Stat label="Open reports" icon={ShieldAlert} tone={t.pendingReports ? "warn" : undefined} value={loading ? "…" : t.pendingReports} sub={<Link to="/admin/reports">Handle reports →</Link>} />
+            <Stat label="Calls (7 days)" icon={PhoneCall} value={loading ? "…" : t.calls7d} sub={`${t.suspended ?? 0} suspended members`} />
           </div>
-        </Card>
 
-        {/* Quick Actions */}
-        <Card>
-          <h3 className="text-lg font-bold text-gray-900 mb-4">Quick Actions</h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Button onClick={() => setShowAnnounceModal(true)} className="w-full">
-              Create Announcement
-            </Button>
-            <Button onClick={() => setShowFlagModal(true)} className="w-full">
-              Review Flags
-            </Button>
-            <Button onClick={() => setShowAdminModal(true)} className="w-full">
-              Add Admin
-            </Button>
+          <div className="ad-grid ad-grid-2">
+            <ChartPanel
+              title="Members over the last 6 months"
+              rows={data?.memberGrowth || []}
+              columns={[{ key: "month", label: "Month" }, { key: "members", label: "Total" }, { key: "signups", label: "New" }]}
+            >
+              {loading ? <SkeletonRows n={4} /> : (
+                <ResponsiveContainer>
+                  <AreaChart data={data.memberGrowth} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="adGrowth" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={SERIES} stopOpacity={0.22} />
+                        <stop offset="100%" stopColor={SERIES} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid stroke={GRID} vertical={false} />
+                    <XAxis dataKey="month" {...AXIS} />
+                    <YAxis {...AXIS} allowDecimals={false} width={44} />
+                    <Tooltip content={<ChartTip unit="members" />} cursor={{ stroke: C.ink, strokeOpacity: 0.25 }} />
+                    <Area type="monotone" dataKey="members" stroke={SERIES} strokeWidth={2} fill="url(#adGrowth)"
+                      dot={{ r: 4, fill: SERIES, stroke: C.surface, strokeWidth: 2 }} activeDot={{ r: 6, stroke: C.surface, strokeWidth: 2 }} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
+            </ChartPanel>
+
+            <ChartPanel
+              title="Posts per day (last 7 days)"
+              rows={data?.postActivity || []}
+              columns={[{ key: "date", label: "Date" }, { key: "posts", label: "Posts" }]}
+            >
+              {loading ? <SkeletonRows n={4} /> : (
+                <ResponsiveContainer>
+                  <BarChart data={data.postActivity} margin={{ top: 8, right: 8, left: -12, bottom: 0 }} barCategoryGap="28%">
+                    <CartesianGrid stroke={GRID} vertical={false} />
+                    <XAxis dataKey="day" {...AXIS} />
+                    <YAxis {...AXIS} allowDecimals={false} width={44} />
+                    <Tooltip content={<ChartTip unit="posts" />} cursor={{ fill: C.ink, fillOpacity: 0.06 }} />
+                    <Bar dataKey="posts" fill={SERIES} radius={[4, 4, 0, 0]} maxBarSize={36} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartPanel>
           </div>
-        </Card>
-      </div>
 
-      {/* Modals */}
-      <Modal
-        isOpen={showAnnounceModal}
-        onClose={() => setShowAnnounceModal(false)}
-        title="Create Announcement"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setShowAnnounceModal(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => { setShowAnnounceModal(false); handleQuickAction('Announcement'); }}>
-              Schedule
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <input type="text" placeholder="Announcement title" className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
-          <textarea
-            placeholder="Message body"
-            rows={4}
-            className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-          ></textarea>
-          <select className="w-full px-4 py-2 border border-gray-300 rounded-lg">
-            <option>All Members</option>
-            <option>Leaders Only</option>
-            <option>Specific Group</option>
-          </select>
-        </div>
-      </Modal>
+          <div className="ad-grid ad-grid-2">
+            <Panel title="Newest members" aside={<Link to="/admin/members" className="ad-btn ad-btn-ghost ad-btn-sm">All members</Link>}>
+              {loading ? <SkeletonRows n={4} /> : !data.recentMembers?.length ? <Empty icon={Users} title="No members yet" /> : (
+                <ul className="ad-list">
+                  {data.recentMembers.map((m) => (
+                    <li key={m._id}>
+                      <Avatar user={m} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="ad-person-name">{m.name}</div>
+                        <div className="ad-person-sub">@{m.username}</div>
+                      </div>
+                      <span className="ad-person-sub">{timeAgo(m.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
 
-      <Modal
-        isOpen={showFlagModal}
-        onClose={() => setShowFlagModal(false)}
-        title="Flagged Content Pending Review"
-      >
-        <div className="space-y-3">
-          {mockPosts.filter((p) => p.isFlagged).map((post) => (
-            <div key={post.id} className="p-3 border border-gray-200 rounded-lg">
-              <p className="text-gray-700 text-sm mb-2">{post.content}</p>
-              <div className="flex gap-2">
-                <Badge variant="flagged">Flagged {post.flags}x</Badge>
-                <Badge variant="pending">Pending</Badge>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Modal>
-
-      <Modal
-        isOpen={showAdminModal}
-        onClose={() => setShowAdminModal(false)}
-        title="Invite New Admin"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setShowAdminModal(false)}>
-              Cancel
-            </Button>
-            <Button onClick={() => { setShowAdminModal(false); handleQuickAction('Admin invitation'); }}>
-              Send Invitation
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <input type="email" placeholder="Email address" className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
-          <select className="w-full px-4 py-2 border border-gray-300 rounded-lg">
-            <option>Super Admin</option>
-            <option>Content Moderator</option>
-            <option>Community Manager</option>
-          </select>
-        </div>
-      </Modal>
-
-      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+            <Panel title="Waiting for review" aside={<Link to="/admin/reports" className="ad-btn ad-btn-ghost ad-btn-sm">All reports</Link>}>
+              {loading ? <SkeletonRows n={4} /> : !data.recentReports?.length ? (
+                <Empty icon={ShieldAlert} title="All clear" text="No open reports right now." />
+              ) : (
+                <ul className="ad-list">
+                  {data.recentReports.map((r) => (
+                    <li key={r._id}>
+                      <Badge tone={r.targetType === "post" ? "warn" : "bad"}>{r.targetType}</Badge>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.reason}</div>
+                        <div className="ad-person-sub">by {r.reporter?.name || "a member"}{r.targetUser ? ` · about ${r.targetUser.name}` : ""}</div>
+                      </div>
+                      <span className="ad-person-sub">{timeAgo(r.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
+        </>
+      )}
     </>
   );
 }

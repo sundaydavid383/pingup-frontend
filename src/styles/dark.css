@@ -1,0 +1,112 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Dark mode for the whole app.
+   Active when <html data-mode="dark"> (the Dark theme, or "Match device"
+   on a dark device). Many screens were built light-only with hard-coded
+   Tailwind colours (bg-white, text-gray-700…); this layer re-maps those
+   to the dark design tokens so every screen follows the theme.
+   Plain (unlayered) CSS, so it outranks Tailwind's utility layer.
+   ═══════════════════════════════════════════════════════════════════ */
+
+html[data-mode="dark"] {
+  /* legacy light-only tokens */
+  --off-white: var(--pro-bg);
+  --text-dark: var(--pro-text);
+  --hover-subtle-bg: var(--pro-hover);
+  --glassy-white: rgba(255, 255, 255, 0.06);
+  --white-glass: rgba(17, 24, 39, 0.85);
+  --really-bright-glass: rgba(255, 255, 255, 0.08);
+  --ob-surface: var(--pro-surface);
+  --ob-surface-2: var(--pro-surface-2);
+  --ob-header-h1: var(--pro-text);
+  background: var(--pro-bg);
+}
+html[data-mode="dark"] body { background: var(--pro-bg); color: var(--pro-text); }
+
+/* ── Surfaces ── */
+html[data-mode="dark"] .bg-white,
+html[data-mode="dark"] .bg-white\/90,
+html[data-mode="dark"] .bg-white\/80,
+html[data-mode="dark"] .bg-white\/70 { background-color: var(--pro-surface); }
+html[data-mode="dark"] .bg-slate-50,
+html[data-mode="dark"] .bg-gray-50,
+html[data-mode="dark"] .bg-neutral-50,
+html[data-mode="dark"] .bg-zinc-50 { background-color: var(--pro-bg); }
+html[data-mode="dark"] .bg-slate-100,
+html[data-mode="dark"] .bg-gray-100,
+html[data-mode="dark"] .bg-neutral-100 { background-color: var(--pro-surface-2); }
+html[data-mode="dark"] .bg-slate-200,
+html[data-mode="dark"] .bg-gray-200 { background-color: var(--pro-hover); }
+html[data-mode="dark"] .bg-blue-50,
+html[data-mode="dark"] .bg-indigo-50 { background-color: var(--pro-accent-soft); }
+
+html[data-mode="dark"] .hover\:bg-gray-50:hover,
+html[data-mode="dark"] .hover\:bg-gray-100:hover,
+html[data-mode="dark"] .hover\:bg-slate-50:hover,
+html[data-mode="dark"] .hover\:bg-slate-100:hover,
+html[data-mode="dark"] .hover\:bg-gray-100\/70:hover,
+html[data-mode="dark"] .hover\:bg-white:hover { background-color: var(--pro-hover); }
+
+/* ── Text ── */
+html[data-mode="dark"] .text-black,
+html[data-mode="dark"] .text-gray-900,
+html[data-mode="dark"] .text-gray-800,
+html[data-mode="dark"] .text-slate-900,
+html[data-mode="dark"] .text-slate-800,
+html[data-mode="dark"] .text-neutral-900 { color: var(--pro-text); }
+html[data-mode="dark"] .text-gray-700,
+html[data-mode="dark"] .text-slate-700,
+html[data-mode="dark"] .text-gray-600,
+html[data-mode="dark"] .text-slate-600 { color: var(--pro-text-2); }
+html[data-mode="dark"] .text-gray-500,
+html[data-mode="dark"] .text-slate-500,
+html[data-mode="dark"] .text-gray-400,
+html[data-mode="dark"] .text-slate-400 { color: var(--pro-muted); }
+
+/* ── Borders ── */
+html[data-mode="dark"] .border-gray-100,
+html[data-mode="dark"] .border-gray-200,
+html[data-mode="dark"] .border-gray-200\/60,
+html[data-mode="dark"] .border-gray-300,
+html[data-mode="dark"] .border-slate-100,
+html[data-mode="dark"] .border-slate-200,
+html[data-mode="dark"] .border-slate-300,
+html[data-mode="dark"] .divide-gray-100 > * + *,
+html[data-mode="dark"] .divide-gray-200 > * + * { border-color: var(--pro-border); }
+
+/* ── Form fields ── */
+html[data-mode="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-mode="dark"] textarea,
+html[data-mode="dark"] select { color-scheme: dark; }
+html[data-mode="dark"] input.bg-white,
+html[data-mode="dark"] textarea.bg-white { background-color: var(--pro-surface-2); color: var(--pro-text); }
+html[data-mode="dark"] ::placeholder { color: var(--pro-faint); }
+
+/* ── Feed & post cards (postcard.css tokens) ── */
+html[data-mode="dark"] .pc-root,
+html[data-mode="dark"] .cs-root,
+html[data-mode="dark"] .feed-composer,
+html[data-mode="dark"] .feed-empty,
+html[data-mode="dark"] .feed-pill {
+  --pc-surface: var(--pro-surface);
+  --pc-surface-sunk: var(--pro-surface-2);
+  --pc-border: rgba(255, 255, 255, 0.07);
+  --pc-border-strong: rgba(255, 255, 255, 0.12);
+  --pc-ink: #f1f5f9;
+  --pc-ink-body: #e2e8f0;
+  --pc-ink-soft: #cbd5e1;
+  --pc-ink-muted: #94a3b8;
+  --pc-ink-faint: #64748b;
+  --pc-hover: rgba(255, 255, 255, 0.06);
+  --pc-like: #fb7185;
+  --pc-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --pc-shadow-hover: 0 8px 24px -10px rgba(0, 0, 0, 0.6);
+}
+html[data-mode="dark"] .pc-media-item:not(.is-youtube) { background: var(--pro-surface-2); }
+
+/* Shadows tuned for light pages look muddy on dark — soften them. */
+html[data-mode="dark"] .shadow,
+html[data-mode="dark"] .shadow-sm,
+html[data-mode="dark"] .shadow-md { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+
+/* App loading screen */
+html[data-mode="dark"] .loading-overlay { background-color: rgba(11, 17, 32, 0.96); }

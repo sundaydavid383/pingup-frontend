@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 
 const ProfileAvatar = ({ user, size = 50 }) => {
-  if (!user) return null;
-
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
+
+  if (!user) return null;
 
   // Compute initials
   const initials = (() => {

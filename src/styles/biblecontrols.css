@@ -759,7 +759,7 @@
 .control-icon {
   font-size: 1.5rem;
   cursor: pointer;
-  color: #4f46e5;
+  color: var(--primary-hover);
   padding: 0.3rem;
   border-radius: 50%;
   transition: background 0.2s, color 0.2s;
@@ -767,7 +767,7 @@
 
 .control-icon:hover,
 .control-icon.active {
-  background: #4f46e5;
+  background: var(--primary-hover);
   color: #fff;
 }
 
@@ -791,7 +791,7 @@
 .dropdown input[type="range"] { width: 100%; }
 
 .dropdown button {
-  background: #4f46e5;
+  background: var(--primary-hover);
   color: white;
   border: none;
   padding: 0.25rem 0.5rem;

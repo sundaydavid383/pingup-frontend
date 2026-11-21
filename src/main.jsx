@@ -1,8 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import './styles/brand.css';
 import App from './App.jsx';
 import { BrowserRouter } from 'react-router-dom';
-import "leaflet/dist/leaflet.css";
 import { ClerkProvider } from '@clerk/clerk-react';
 import { HelmetProvider } from "react-helmet-async";
 
@@ -18,6 +18,9 @@ import { TTSProvider } from "./context/TTSContext";
 import { CallProvider } from "./context/CallContext";
 import { PipModalProvider } from "./context/PipModalContext";
 import { TaskTableProvider } from './context/TaskTableContext';
+import { registerServiceWorker } from './utils/registerServiceWorker';
+
+registerServiceWorker();
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 

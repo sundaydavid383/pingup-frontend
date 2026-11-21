@@ -1,115 +1,150 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import axiosBase from "../utils/axiosBase";
-
-const STORAGE_KEY = "notif_modal_last_shown";
-const COOLDOWN_DAYS = 7;
-const IDLE_DELAY_MS = 30000; // show after 30s of being on page
+import {
+  isPushSupported,
+  getPermission,
+  getSubscription,
+  syncSubscription,
+  isIOSNotInstalled,
+} from "../utils/push";
 
 /**
- * Returns modal state and a dismiss function.
+ * Decides whether to show the notification status modal, and in which state.
+ * Every state is derived from live sources, so the modal always describes
+ * what will actually happen when someone messages or calls this user:
  *
- * modalState values:
- *   null           → do not show modal
- *   "disabled"     → browser permission is denied or default
- *   "dnd_active"   → permission granted but DND is currently blocking
+ *   "off"          browser permission not asked yet          → one-tap enable
+ *   "blocked"      browser permission denied                 → how to unblock
+ *   "ios_install"  iPhone Safari tab (push needs home screen) → install hint
+ *   "account_off"  allowed in browser, but disabled in Settings → turn back on
+ *   "repair"       allowed + on, but this device isn't registered and re-sync failed
+ *   "dnd_active"   Do Not Disturb is silencing alerts right now
+ *   null           everything works — no modal
  */
-export function useNotificationStatusModal() {
+const FIRST_CHECK_DELAY_MS = 6000;
+const COOLDOWN_HOURS = { off: 72, blocked: 168, ios_install: 168, account_off: 168, repair: 24, dnd_active: 12 };
+const keyFor = (state) => `notif_modal_dismissed_${state}`;
+// Only ever ONE notification modal per browser session — no follow-up modal
+// after the user acts on it, and none popping up again later in the session.
+const SESSION_KEY = "notif_modal_shown_this_session";
+const shownThisSession = () => {
+  try { return sessionStorage.getItem(SESSION_KEY) === "1"; } catch { return false; }
+};
+const markShown = () => {
+  try { sessionStorage.setItem(SESSION_KEY, "1"); } catch { /* ignore */ }
+};
+
+function inCooldown(state) {
+  try {
+    const last = Number(localStorage.getItem(keyFor(state)) || 0);
+    return Date.now() - last < (COOLDOWN_HOURS[state] || 72) * 3600_000;
+  } catch {
+    return false;
+  }
+}
+
+export async function computeNotificationState() {
+  if (!localStorage.getItem("token")) return { state: null };
+  if (!isPushSupported()) return { state: isIOSNotInstalled() ? "ios_install" : null };
+
+  const permission = getPermission();
+  if (permission === "denied") return { state: "blocked" };
+  if (permission === "default") return { state: "off" };
+
+  // Permission granted — ask the server what it will actually do.
+  let sub = await getSubscription();
+  const { data } = await axiosBase.get("/api/notifications/status", {
+    params: sub ? { endpoint: sub.endpoint } : {},
+  });
+  if (!data?.success) return { state: null };
+
+  if (!data.pushEnabled) return { state: "account_off", status: data };
+
+  if (!sub || data.thisDeviceRegistered === false) {
+    const ok = await syncSubscription(); // self-heal silently
+    if (!ok) return { state: "repair", status: data };
+  }
+
+  if (data.dndActive) return { state: "dnd_active", status: data };
+  return { state: null, status: data };
+}
+
+/**
+ * @param {{ suppress?: boolean }} opts  suppress = true on pages that already
+ *   show alert status themselves (Settings, Admin) so two never stack.
+ */
+export function useNotificationStatusModal({ suppress = false } = {}) {
   const [modalState, setModalState] = useState(null);
+  const suppressRef = useRef(suppress);
+  suppressRef.current = suppress;
   const [dndInfo, setDndInfo] = useState({ dndFrom: "", dndUntil: "" });
-  const dismissedThisSession = useRef(false);
-  const idleTimer = useRef(null);
+  const evaluatingRef = useRef(false);
+  const dismissedRef = useRef(new Set()); // dismissed this session
 
-  const shouldShowBasedOnCooldown = () => {
+  const evaluate = useCallback(async ({ force = false } = {}) => {
+    if (evaluatingRef.current) return;
+    evaluatingRef.current = true;
     try {
-      const last = localStorage.getItem(STORAGE_KEY);
-      if (!last) return true;
-      const daysSince = (Date.now() - Number(last)) / (1000 * 60 * 60 * 24);
-      return daysSince >= COOLDOWN_DAYS;
+      const { state, status } = await computeNotificationState();
+      if (status) setDndInfo({ dndFrom: status.dndFrom, dndUntil: status.dndUntil });
+
+      setModalState((current) => {
+        // Always close the modal when the problem it describes is gone.
+        if (!state) return null;
+        if (current) return current === state ? current : null; // never swap to a second modal
+        if (suppressRef.current || shownThisSession()) return null;
+        if (!force && (dismissedRef.current.has(state) || inCooldown(state))) return null;
+        markShown();
+        return state;
+      });
     } catch {
-      return true;
+      /* network hiccup — keep whatever we're showing */
+    } finally {
+      evaluatingRef.current = false;
     }
-  };
-
-  const isCurrentlyInDnd = useCallback((dndEnabled, dndFrom, dndUntil) => {
-    if (!dndEnabled || !dndFrom || !dndUntil) return false;
-
-    const now = new Date();
-    const [fH, fM] = dndFrom.split(":").map(Number);
-    const [uH, uM] = dndUntil.split(":").map(Number);
-    const nowMins   = now.getHours() * 60 + now.getMinutes();
-    const fromMins  = fH * 60 + fM;
-    const untilMins = uH * 60 + uM;
-
-    if (fromMins > untilMins) {
-      return nowMins >= fromMins || nowMins < untilMins;
-    }
-    return nowMins >= fromMins && nowMins < untilMins;
   }, []);
 
-  const evaluate = useCallback(async () => {
-    // Already dismissed this session — never bother again until next visit
-    if (dismissedThisSession.current) return;
-
-    // Cooldown check — don't nag user more than once a week
-    if (!shouldShowBasedOnCooldown()) return;
-
-    // Check browser permission
-    const permission = typeof Notification !== "undefined"
-      ? Notification.permission
-      : "default";
-
-    if (permission === "denied" || permission === "default") {
-      setModalState("disabled");
-      return;
-    }
-
-    // Permission granted — check DND
-    try {
-      const token = localStorage.getItem("token");
-      if (!token) return;
-
-      const res = await axiosBase.get("/api/notifications/settings/dnd", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      if (res.data.success) {
-        const { dndEnabled, dndFrom, dndUntil } = res.data;
-
-        if (isCurrentlyInDnd(dndEnabled, dndFrom, dndUntil)) {
-          setDndInfo({ dndFrom, dndUntil });
-          setModalState("dnd_active");
-          return;
-        }
-      }
-    } catch {
-      // If we can't fetch DND settings, don't show the modal
-    }
-
-    // Everything is fine — don't show modal
-    setModalState(null);
-  }, [isCurrentlyInDnd]);
-
-  // Trigger evaluation after user has been idle on page for IDLE_DELAY_MS
   useEffect(() => {
-    idleTimer.current = setTimeout(() => {
-      evaluate();
-    }, IDLE_DELAY_MS);
+    const timer = setTimeout(() => evaluate(), FIRST_CHECK_DELAY_MS);
+
+    const onVisible = () => document.visibilityState === "visible" && evaluate();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("notificationSettingsChanged", onVisible);
+
+    let permStatus;
+    navigator.permissions
+      ?.query({ name: "notifications" })
+      .then((s) => {
+        permStatus = s;
+        s.onchange = () => evaluate();
+      })
+      .catch(() => {});
+
+    // DND windows start/end on the clock — re-check every 5 minutes.
+    const interval = setInterval(() => evaluate(), 5 * 60_000);
 
     return () => {
-      if (idleTimer.current) clearTimeout(idleTimer.current);
+      clearTimeout(timer);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("notificationSettingsChanged", onVisible);
+      if (permStatus) permStatus.onchange = null;
     };
   }, [evaluate]);
 
   const dismiss = useCallback(() => {
-    dismissedThisSession.current = true;
-    setModalState(null);
-    // Record timestamp so cooldown starts from now
-    try {
-      localStorage.setItem(STORAGE_KEY, String(Date.now()));
-    } catch {
-      // localStorage unavailable — ignore
-    }
+    setModalState((state) => {
+      if (state) {
+        dismissedRef.current.add(state);
+        try {
+          localStorage.setItem(keyFor(state), String(Date.now()));
+        } catch {
+          /* ignore */
+        }
+      }
+      return null;
+    });
   }, []);
 
-  return { modalState, dndInfo, dismiss, refetch: evaluate };
+  return { modalState, dndInfo, dismiss, refetch: () => evaluate({ force: true }) };
 }
