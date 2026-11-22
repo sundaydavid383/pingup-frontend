@@ -76,7 +76,16 @@
 
 .gn-actions { display: flex; gap: 8px; padding-left: 54px; margin-top: 10px; opacity: 0; transition: opacity .15s; }
 .gn-item:hover .gn-actions, .gn-item:focus-within .gn-actions { opacity: 1; }
-/* Touch screens have no hover — keep the actions visible. */
+/* Mouse: actions float at the row's right edge on hover and take no space.
+   Touch screens have no hover — keep them visible under the message. */
+@media (hover: hover) {
+  .gn-actions {
+    position: absolute; right: 38px; top: 50%; transform: translateY(-50%);
+    margin: 0; padding: 4px; border-radius: var(--pro-radius-sm);
+    background: var(--pro-surface); box-shadow: var(--pro-shadow); pointer-events: none;
+  }
+  .gn-item:hover .gn-actions, .gn-item:focus-within .gn-actions { pointer-events: auto; }
+}
 @media (hover: none) { .gn-actions { opacity: 1; } }
 .gn-act-btn {
   height: 30px; padding: 0 12px; border-radius: var(--pro-radius-sm); cursor: pointer;

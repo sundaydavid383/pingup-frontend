@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
+import axiosBase from "../utils/axiosBase";
+import { useAuth } from "./AuthContext";
 // Import the theme data and helper from your component file
 import { THEMES, applyThemeVars, themeVarsFor, themeMode } from "../component/ThemeDropdown";
 
@@ -34,6 +36,9 @@ const getEffectiveTheme = (themeSetting) => {
 };
 
 const FONT_KEY = "sc_font_size";
+// Theme keys ⇄ the values stored on the account (light/dark kept for older clients).
+const toServerTheme = (k) => (k === "Default" ? "light" : k === "Dark" ? "dark" : k);
+const fromServerTheme = (v) => (v === "light" ? "Default" : v === "dark" ? "Dark" : v);
 export const FONT_SCALE = { small: "14px", medium: "16px", large: "17.5px", xlarge: "19px" };
 
 export const ThemeProvider = ({ children }) => {
@@ -95,6 +100,57 @@ export const ThemeProvider = ({ children }) => {
     return () => mediaQuery.removeEventListener('change', handleChange);
   }, [currentTheme, applyTheme]);
 
+  // ── Sync with the account so the theme follows you to every device ──
+  const { token } = useAuth() || {};
+  const saveTimer = useRef(null);
+  const pendingSave = useRef({});
+  const persist = useCallback((patch) => {
+    if (!localStorage.getItem("token")) return;
+    pendingSave.current = { ...pendingSave.current, ...patch };
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const body = pendingSave.current;
+      pendingSave.current = {};
+      axiosBase.put("/api/settings/theme", body).catch(() => {});
+    }, 400);
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    axiosBase
+      .get("/api/settings")
+      .then(({ data }) => {
+        if (!alive) return;
+        const tp = data?.settings?.themePreferences || {};
+        if (tp.syncedAt) {
+          // The account has a saved choice: adopt it on this device.
+          const key = fromServerTheme(tp.theme);
+          if (key && (key === "system" || THEMES[key])) setCurrentTheme(key);
+          if (tp.fontSize && FONT_SCALE[tp.fontSize]) setFontSize(tp.fontSize);
+        } else {
+          // Never saved before: keep this device's look and save it to the account.
+          persist({
+            theme: toServerTheme(localStorage.getItem(THEME_KEY) || "system"),
+            fontSize: localStorage.getItem(FONT_KEY) || "medium",
+          });
+        }
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [token, persist]);
+
+  /** A theme the user picked (saved to their account). */
+  const chooseTheme = useCallback((key) => {
+    setCurrentTheme(key);
+    persist({ theme: toServerTheme(key) });
+  }, [persist]);
+  /** A text size the user picked (saved to their account). */
+  const chooseFontSize = useCallback((size) => {
+    setFontSize(size);
+    persist({ fontSize: size });
+  }, [persist]);
+
   // Provide a function to get the current effective theme
   const getEffectiveThemeKey = useCallback(() => {
     return getEffectiveTheme(currentTheme);
@@ -106,6 +162,9 @@ export const ThemeProvider = ({ children }) => {
       setCurrentTheme,
       fontSize,
       setFontSize,
+      chooseTheme,
+      chooseFontSize,
+      toServerTheme,
       THEME_KEY,
       getEffectiveTheme: getEffectiveThemeKey
     }}>

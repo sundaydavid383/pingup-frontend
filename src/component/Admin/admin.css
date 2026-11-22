@@ -1,5 +1,5 @@
 /* Admin console — "Ink & Ember", light edition: ink sidebar, parchment desk */
-.ad {
+.ad, .ad-gate {
   /* Follows the app theme: shared surfaces + the theme accent. */
   --ad-bg: var(--pro-bg); --ad-surface: var(--pro-surface); --ad-surface-2: var(--pro-surface-2); --ad-hover: var(--pro-hover);
   --ad-line: var(--pro-border); --ad-line-2: var(--pro-border-strong);
@@ -226,4 +226,63 @@ html[data-mode="dark"] .ad {
   --ad-ok: #4ade80; --ad-ok-soft: rgba(74, 222, 128, .12);
   --ad-bad: #f87171; --ad-bad-soft: rgba(248, 113, 113, .12);
   --ad-warn: #fbbf24; --ad-warn-soft: rgba(251, 191, 36, .12);
+}
+
+/* ── Admin email-code screen ─────────────────────────────── */
+.ad-otp { width: 100%; max-width: 420px; text-align: center; }
+.ad-otp-icon { width: 52px; height: 52px; margin: 0 auto 6px; display: grid; place-items: center; border-radius: 14px; background: var(--ad-ember-soft); }
+.ad-otp-input { display: block; width: 100%; height: 58px; margin: 0 0 12px; text-align: center; font: 700 28px/1 var(--sc-body); letter-spacing: .5em; padding-left: .5em; border-radius: 14px; }
+.ad-otp-input::placeholder { color: var(--ad-line-2); letter-spacing: .5em; }
+.ad-otp-error { margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; background: var(--ad-bad-soft); color: var(--ad-bad); font-size: 13px; text-align: left; }
+.ad-gate-card .ad-otp-submit { display: flex; width: 100%; justify-content: center; height: 46px; border: 0; cursor: pointer; font-size: 15px; }
+.ad-gate-card .ad-otp-submit:disabled { opacity: .5; cursor: default; }
+.ad-otp-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.ad-otp-link { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 4px 0; font: 600 13px var(--sc-body); color: var(--ad-ink-2); text-decoration: none; cursor: pointer; }
+.ad-otp-link:hover:not(:disabled) { color: var(--ad-ink); }
+.ad-otp-link:disabled { opacity: .6; cursor: default; }
+.ad-gate-card .ad-otp-link svg { color: currentColor; }
+.ad-gate-card p.ad-otp-note { margin: 18px 0 0; font-size: 12px; color: var(--ad-ink-3); }
+.ad-spin { animation: ad-spin-k 1s linear infinite; }
+@keyframes ad-spin-k { to { transform: rotate(360deg); } }
+
+/* Sidebar footer button looks like the "Back to app" link */
+button.ad-back { border: 0; background: none; padding: 0; cursor: pointer; font-family: inherit; }
+
+/* ── Duration picker / checkbox row (suspend, remove, location) ── */
+.ad-duration { display: flex; flex-wrap: wrap; gap: 6px; }
+.ad-duration button { height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--ad-line-2); background: var(--ad-surface); color: var(--ad-ink); font: 600 13px var(--sc-body); cursor: pointer; }
+.ad-duration button:hover:not(:disabled) { background: var(--ad-surface-2); }
+.ad-duration button.is-on { background: var(--ad-ink); border-color: var(--ad-ink); color: #fff; }
+.ad-duration button:disabled { opacity: .5; cursor: default; }
+.ad-check-row { display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 14px; padding: 12px; border-radius: 12px; border: 1px solid var(--ad-line); background: var(--ad-surface-2); font-size: 14px; color: var(--ad-ink); cursor: pointer; }
+.ad-check-row input { margin-top: 2px; width: 16px; height: 16px; accent-color: var(--ad-bad); }
+
+/* ── Posts: filter chip, hidden posts ── */
+.ad-filter-chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--ad-ember-soft); color: var(--ad-ink); font-size: 13px; font-weight: 600; }
+.ad-filter-chip button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--ad-ink-2); cursor: pointer; }
+.ad-filter-chip button:hover { background: var(--ad-surface); color: var(--ad-ink); }
+.ad-post-hidden .ad-post-body, .ad-post-hidden .ad-thumbs { opacity: .6; }
+
+/* ── Locations ── */
+.ad-form .ad-tabs { margin-bottom: 16px; }
+.ad-hint { line-height: 1.45; }
+.ad-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ad-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--ad-line-2); background: var(--ad-surface); color: var(--ad-ink); font: 500 13px var(--sc-body); cursor: pointer; }
+.ad-chip em { font-style: normal; font-weight: 600; font-size: 11.5px; color: var(--ad-ink-3); }
+.ad-chip:hover { background: var(--ad-surface-2); }
+.ad-chip.is-blocked { border-color: var(--ad-bad); background: var(--ad-bad-soft); color: var(--ad-bad); }
+.ad-chip.is-blocked em { color: var(--ad-bad); }
+
+/* ── Audit log ── */
+.ad-audit { list-style: none; margin: 0; padding: 0; }
+.ad-audit li { display: flex; align-items: flex-start; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--ad-line); }
+.ad-audit li:last-child { border-bottom: 0; }
+.ad-audit-body { flex: 1; min-width: 0; font-size: 14px; line-height: 1.45; color: var(--ad-ink); }
+.ad-audit-body .ad-person-sub { margin-top: 2px; overflow-wrap: anywhere; }
+.ad-audit-action { color: var(--ad-ink-2); }
+.ad-audit-target { font-weight: 600; overflow-wrap: anywhere; }
+.ad-audit-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+@media (max-width: 640px) {
+  .ad-audit li { padding: 12px 14px; }
+  .ad-audit-meta { display: none; }
 }

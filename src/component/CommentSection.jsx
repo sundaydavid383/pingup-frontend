@@ -277,7 +277,7 @@ export default function CommentSection({ postId, commentsCount, initial = [], on
     const commentReplies = comment.replies || [];
     const isExpanded = expandedReplies[comment._id];
     const liked = isLiked(comment);
-    const authorName = comment.user?.full_name || comment.user?.username;
+    const authorName = comment.user?.name || comment.user?.full_name || comment.user?.username;
 
     return (
       <div key={comment._id} className={`cs-comment ${isReply ? "is-reply" : ""}`}>
@@ -375,7 +375,7 @@ export default function CommentSection({ postId, commentsCount, initial = [], on
                     >
                       <div className={`cs-tooltip ${showLikersTooltip === comment._id ? "is-open" : ""}`}>
                         {comment.recentLikes.slice(0, 3).map((like, idx) => (
-                          <div key={idx}>{like.user?.full_name || like.user?.username}</div>
+                          <div key={idx}>{like.user?.name || like.user?.full_name || like.user?.username}</div>
                         ))}
                         {comment.likesCount > 3 && (
                           <div className="cs-tooltip-more">+{comment.likesCount - 3} more</div>

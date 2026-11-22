@@ -1,5 +1,6 @@
 // BibleReader.jsx
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { usePageVisibility } from "../../context/PageActivity";
 import { useParams, useLocation } from "react-router-dom";
 import bible from "../../data/en_kjv.json";
 import { flattenBible } from "../../utils/flattenBible";
@@ -190,6 +191,15 @@ export default function BibleReader() {
       stopTTsOnLeave();
     };
   }, [stopTTsOnLeave]);
+
+  // The reader stays alive in the background (your chapter and place are
+  // kept); stop reading aloud while you're on another page.
+  usePageVisibility({
+    onHide: () => {
+      stopTTsOnLeave();
+      setTtsState({ speaking: false, loading: false, index: -1 });
+    },
+  });
 
   // Listen for route changes - stop TTS when leaving Bible page
   useEffect(() => {

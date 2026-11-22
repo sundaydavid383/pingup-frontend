@@ -64,9 +64,9 @@ export default function AdminSettings() {
             <div className="ad-health"><span>Signed in as</span><strong>{admin?.name}</strong></div>
             <div className="ad-health"><span>Role</span><Badge tone="ink">{admin?.role}</Badge></div>
             <p className="ad-person-sub" style={{ marginTop: 12, lineHeight: 1.6 }}>
-              <strong>Moderators</strong> can review posts, reports and suspend members.<br />
-              <strong>Admins</strong> can also change roles, remove members and send announcements.<br />
-              Change someone’s role from <em>Members</em> → open the member → Role.
+              <strong>Moderators</strong> can review posts and reports, block or remove posts, suspend members (for a set time or indefinitely) and sign them out everywhere.<br />
+              <strong>Admins</strong> can also change roles, remove members, block countries, cities and IP ranges, read the audit log and send announcements.<br />
+              Opening the console always needs a code sent to your email; it stays unlocked for 12 hours on this device. Use <em>Lock console</em> in the sidebar to end it early.
             </p>
           </Panel>
         </div>

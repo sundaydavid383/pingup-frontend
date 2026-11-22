@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Search, Square, Sparkles } from "lucide-react";
+import { usePageVisibility } from "../../context/PageActivity";
 import VoiceInput from "./VoiceInput";
 import IntroModal from "./IntroModal";
 import VerseCard from "../../component/shared/VerseCard";
@@ -157,6 +158,15 @@ export default function ScriptureAssistant() {
   }, [speakingId, readVerse, stopReading]);
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
+
+  // Leaving the page (it stays alive in the background): stop the mic and any
+  // reading — your text and results are kept for when you come back.
+  usePageVisibility({
+    onHide: () => {
+      voiceRef.current?.stop?.();
+      stopReading();
+    },
+  });
 
   // ---------- showing results ----------
   const show = useCallback((verses, { title, focus, read }) => {

@@ -21,6 +21,13 @@ import Notification from "./pages/Notification"
 const Portfolio = lazy(() => import('./pages/Portfolio'));
 import NotFound from './pages/NotFound';
 import SinglePostPage from "./pages/SinglePostPage";
+import { GroupsProvider } from "./context/GroupsContext";
+import { MeetProvider } from "./context/MeetContext";
+import { LiveProvider } from "./context/LiveContext";
+import MeetingRoom from "./component/meet/MeetingRoom";
+import LiveOverlay from "./component/live/LiveOverlay";
+const GroupPage = lazy(() => import('./pages/GroupPage'));
+const GroupJoin = lazy(() => import('./pages/GroupJoin'));
 const ScriptureAssistant = lazy(() => import('./pages/spiritual_life_tracker/ScriptureAssistant'));
 const BibleReader = lazy(() => import('./pages/spiritual_life_tracker/BibleReader'));
 import AppInstallPrompt from './pages/AppInstallPrompt';
@@ -57,6 +64,8 @@ import AdminGate from '@/component/Admin/AdminGate';
 const Reports = lazy(() => import('@/pages/Admin/Reports'));
 const Notifications = lazy(() => import('@/pages/Admin/Notifications'));
 const AdminSettings = lazy(() => import('@/pages/Admin/Settings'));
+const AdminLocations = lazy(() => import('@/pages/Admin/Locations'));
+const AdminAudit = lazy(() => import('@/pages/Admin/Audit'));
 import { SupportChatProvider } from './context/SupportChatContext';
 import SupportDrawer from './component/shared/SupportDrawer';
 const App = () => {
@@ -107,7 +116,18 @@ useEffect(() => {
     };
 
     navigator.serviceWorker.addEventListener('message', messageHandler);
-    return () => navigator.serviceWorker.removeEventListener('message', messageHandler);
+
+    // Opening the app clears the unread badge on its icon (installed app).
+    const clearBadge = () => {
+      if (document.visibilityState !== 'visible') return;
+      try { navigator.clearAppBadge?.(); } catch { /* unsupported */ }
+    };
+    clearBadge();
+    document.addEventListener('visibilitychange', clearBadge);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', messageHandler);
+      document.removeEventListener('visibilitychange', clearBadge);
+    };
   }, [navigate]);
 
   // Opened from an incoming-call push: "Answer" auto-accepts once the call
@@ -186,6 +206,9 @@ useEffect(() => {
       <ScriptureProvider>
         <SupportChatProvider>
         <CallContainer user={user}>
+        <GroupsProvider>
+        <MeetProvider>
+        <LiveProvider>
           <Helmet>
             <title>{APP_NAME} - Newsprings Youth</title>
             <meta name="description" content={`Connect spiritually, share scriptures, and grow with ${APP_NAME}.`} />
@@ -200,6 +223,10 @@ useEffect(() => {
 
           {/* Global PiP Modal - renders outside of RightSidebar */}
           <GlobalPipModal />
+
+          {/* Group calls and live video stay open while you move around the app */}
+          {user && <MeetingRoom />}
+          {user && <LiveOverlay />}
 
           {/* Global Scripture Modal */}
           <GlobalScriptureModal />
@@ -271,6 +298,8 @@ useEffect(() => {
             )}
             {user && <Route path="messages" element={<Messages />} />}
             {user && <Route path="chatbox/:userId" element={<ChatBox />} />}
+            {user && <Route path="groups/join/:code" element={<GroupJoin />} />}
+            {user && <Route path="groups/:groupId" element={<GroupPage />} />}
             {user && <Route path="connections" element={<Connections />} />}
             {user && <Route path="discover" element={<Discover />} />}
             {user && <Route path="profile" element={<Profile />} />}
@@ -300,6 +329,8 @@ useEffect(() => {
               <Route path="reports" element={<Reports />} />
               <Route path="announcements" element={<Announcements />} />
               <Route path="notifications" element={<Notifications />} />
+              <Route path="locations" element={<AdminLocations />} />
+              <Route path="audit" element={<AdminAudit />} />
               <Route path="settings" element={<AdminSettings />} />
             </Route>
           )}
@@ -313,6 +344,9 @@ useEffect(() => {
         </Routes>
         </Suspense>
           <SupportDrawer />
+        </LiveProvider>
+        </MeetProvider>
+        </GroupsProvider>
           </CallContainer>
           </SupportChatProvider>
         </ScriptureProvider>

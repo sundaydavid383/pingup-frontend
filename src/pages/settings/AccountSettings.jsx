@@ -224,8 +224,8 @@ function DangerZone({ hasPassword }) {
           </p>
           <p className="sc-row-desc" style={{ margin: "0 0 14px" }}>
             {mode === "delete"
-              ? "Your profile, posts and messages will be removed. This can’t be undone."
-              : "Your profile is hidden and alerts stop. You can come back within 30 days by signing in."}
+              ? "Your profile, posts, comments and stories are removed, and you leave all your groups. Messages you already sent stay in the other person’s chat. This can’t be undone."
+              : "Your profile and posts are hidden from everyone and alerts stop. Sign in again whenever you’re ready to come back — everything will be as you left it."}
           </p>
           <Field label={hasPassword ? "Confirm with your password" : `Type ${word} to confirm`} id="danger-secret">
             {hasPassword

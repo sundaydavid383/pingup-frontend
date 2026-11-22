@@ -365,7 +365,7 @@ const youTubeUrl = getYouTubeEmbedUrl(post);
     if (!userId) return navigate("/signin");
     if (isOwnPost) return;
 
-    const ok = window.confirm(`Are you sure you want to ${isBlocked ? "unblock" : "block"} ${post.user?.full_name || "this user"}?`);
+    const ok = window.confirm(`Are you sure you want to ${isBlocked ? "unblock" : "block"} ${post.user?.name || post.user?.full_name || "this user"}?`);
     if (!ok) { setMenuOpen(false); return; }
 
     try {
@@ -405,7 +405,7 @@ return (
           </div>
           <div className="pc-author-text">
             <div className="pc-author-line">
-              <span className="pc-author-name">{post.user?.full_name}</span>
+              <span className="pc-author-name">{post.user?.name || post.user?.full_name || post.user?.username}</span>
               <BadgeCheck className="pc-verified" />
             </div>
             <div className="pc-author-meta">
@@ -663,11 +663,11 @@ return (
             likesList.map((l, idx) => (
               <div key={idx} onClick={() => navigate(`/profile/${l._id}`)} className="pc-likes-popup-item">
                 {l.profilePicUrl
-                  ? <img src={l.profilePicUrl} alt={l.full_name} className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
-                  : <div className="w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">{l.full_name?.charAt(0)?.toUpperCase()}</div>
+                  ? <img src={l.profilePicUrl} alt={l.name || l.full_name || l.username} className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
+                  : <div className="w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">{(l.name || l.full_name || l.username)?.charAt(0)?.toUpperCase()}</div>
                 }
                 <div className="truncate">
-                  <p className="pc-likes-popup-name truncate">{l.full_name}</p>
+                  <p className="pc-likes-popup-name truncate">{l.name || l.full_name || l.username}</p>
                   <p className="pc-likes-popup-handle truncate">@{l.username}</p>
                   {l.occupation && <small className="pc-likes-popup-handle truncate">{l.occupation}</small>}
                 </div>

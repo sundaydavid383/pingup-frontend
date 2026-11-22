@@ -28,18 +28,19 @@ const NotificationRemovalBar = () => {
           align-items: center;
           justify-content: center;
           gap: 10px;
-          padding: 11px 20px;
-          background: #fef9e7;
-          border: 1px solid #fdd663;
-          border-radius: 12px;
-          font-family: 'Google Sans Text', 'Segoe UI', sans-serif;
+          padding: 10px 16px;
+          background: var(--pro-surface);
+          border: 1px solid var(--pro-border);
+          border-radius: var(--pro-radius);
+          font-family: var(--pro-font);
           font-size: 13px;
           font-weight: 500;
-          color: #5f4e00;
-          box-shadow: 0 1px 4px rgba(0,0,0,.08);
+          color: var(--pro-muted);
+          box-shadow: var(--pro-shadow);
+          text-align: center;
         }
         .gn-removal-bar svg {
-          color: #f9a825;
+          color: var(--pro-accent);
           flex-shrink: 0;
           animation: gn-tick .8s ease-in-out infinite alternate;
         }
@@ -49,7 +50,7 @@ const NotificationRemovalBar = () => {
         }
         .gn-removal-timer {
           font-weight: 700;
-          color: #e37400;
+          color: var(--pro-text);
           font-variant-numeric: tabular-nums;
         }
       `}</style>

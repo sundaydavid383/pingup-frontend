@@ -328,3 +328,25 @@ html[data-mode="dark"] {
 .pc2-meta span { display: inline-flex; align-items: center; gap: 5px; }
 .pc2-actions { margin-top: auto; padding-top: 16px; display: flex; gap: 8px; }
 .pc2-actions .pro-btn { flex: 1; }
+
+/* ── Phone top bar (Layout) ───────────────────────────────────────── */
+.m-topbar {
+  position: sticky; top: 0; z-index: 40; display: flex; align-items: center; gap: 6px;
+  height: 52px; padding: 0 8px; padding-top: env(safe-area-inset-top, 0px);
+  background: color-mix(in srgb, var(--pro-surface) 92%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--pro-border);
+}
+.m-topbar-btn {
+  width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; border: 0; cursor: pointer;
+  background: transparent; color: var(--pro-text);
+}
+.m-topbar-btn:hover, .m-topbar-btn:focus-visible { background: var(--pro-hover); outline: none; }
+.m-topbar-brand { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; cursor: pointer; padding: 4px; }
+.m-topbar-brand img { width: 26px; height: 26px; object-fit: contain; }
+.m-topbar-brand span { font: 600 17px/1 "Fraunces", Georgia, serif; color: var(--pro-text); letter-spacing: -0.01em; }
+
+/* ── Kept-alive page frames (Layout + KeepAliveOutlet) ───────────── */
+.ka-region { position: relative; flex: 1 1 auto; min-height: 0; }
+.ka-frame { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+.m-topbar { flex: 0 0 auto; }

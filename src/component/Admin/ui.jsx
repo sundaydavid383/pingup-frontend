@@ -170,7 +170,7 @@ export const Drawer = ({ open, onClose, title, children, footer }) => {
 };
 
 /** Confirmation dialog with an optional reason field. */
-export const Confirm = ({ open, title, text, confirmLabel = "Confirm", danger, withReason, reasonLabel = "Reason (shared with the member)", onCancel, onConfirm }) => {
+export const Confirm = ({ open, title, text, confirmLabel = "Confirm", danger, withReason, reasonLabel = "Reason (shared with the member)", onCancel, onConfirm, children }) => {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) setReason(""); }, [open]);
@@ -185,6 +185,7 @@ export const Confirm = ({ open, title, text, confirmLabel = "Confirm", danger, w
       <div className="ad-dialog" role="alertdialog" aria-modal="true" aria-label={title}>
         <h2 className="sc-display">{title}</h2>
         {text && <p>{text}</p>}
+        {children}
         {withReason && (
           <label className="ad-field">
             <span>{reasonLabel}</span>

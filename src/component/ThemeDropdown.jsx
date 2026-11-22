@@ -432,7 +432,7 @@ const ThemeDropdown = ({
   const hostRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0, width: 20 });
-  const { currentTheme, setCurrentTheme, THEME_KEY } = useTheme();
+  const { currentTheme, setCurrentTheme, chooseTheme, THEME_KEY } = useTheme();
 
   // Apply theme on mount
   useEffect(() => {
@@ -491,7 +491,7 @@ const ThemeDropdown = ({
   const handleSelect = (key, event) => {
     // Stop propagation to prevent closing parent dropdowns
     event?.stopPropagation?.();
-    setCurrentTheme(key);
+    (chooseTheme || setCurrentTheme)(key); // a real choice: save it to the account
     if (containerRef.current) {
       applyThemeVars(
         themeVarsFor(key),

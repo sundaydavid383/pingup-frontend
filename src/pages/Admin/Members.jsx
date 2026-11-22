@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Search, Download, Users, ExternalLink } from "lucide-react";
+import { Search, Download, Users, ExternalLink, LogOut, FileText, MapPin } from "lucide-react";
 import axiosBase from "../../utils/axiosBase";
 import { useAdmin } from "../../component/Admin/AdminGate";
 import {
@@ -9,6 +9,23 @@ import {
 } from "../../component/Admin/ui";
 
 const ROLE_TONE = { admin: "ink", moderator: "warn", user: "dim" };
+
+export const DURATIONS = [
+  { value: "1", label: "1 hour" },
+  { value: "24", label: "24 hours" },
+  { value: "72", label: "3 days" },
+  { value: "168", label: "7 days" },
+  { value: "720", label: "30 days" },
+  { value: "0", label: "Until I lift it" },
+];
+
+const untilText = (d) =>
+  d ? new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : null;
+
+const statusBadge = (u) =>
+  u.isSuspended
+    ? <Badge tone="bad">{u.suspendedUntil ? `suspended · until ${new Date(u.suspendedUntil).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : "suspended"}</Badge>
+    : <Badge tone="ok">active</Badge>;
 
 function toCsv(users) {
   const cols = ["name", "username", "email", "role", "status", "joined", "lastActive"];
@@ -23,7 +40,10 @@ function MemberDrawer({ id, onClose, onChanged, toast }) {
   const { data, loading, error, reload } = useAdminQuery(id ? `/api/admin/users/${id}` : null, {});
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [hours, setHours] = useState("24");
+  const [removePosts, setRemovePosts] = useState(false);
   const u = data?.user;
+  useEffect(() => { setHours("24"); setRemovePosts(false); }, [id]);
   const isSelf = u && String(u._id) === String(me?._id);
 
   const patch = async (body, okMsg) => {
@@ -40,10 +60,22 @@ function MemberDrawer({ id, onClose, onChanged, toast }) {
     }
   };
 
-  const remove = async () => {
+  const signOutEverywhere = async () => {
+    setBusy(true);
     try {
-      await axiosBase.delete(`/api/admin/users/${id}`);
-      toast("Member removed");
+      await axiosBase.post(`/api/admin/users/${id}/sign-out`);
+      toast("Signed out on every device");
+    } catch (e) {
+      toast(errMsg(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (reason) => {
+    try {
+      const r = await axiosBase.delete(`/api/admin/users/${id}`, { data: { removePosts, reason } });
+      toast(removePosts ? `Member removed with ${r.data.postsRemoved || 0} posts` : "Member removed");
       onChanged();
       onClose();
     } catch (e) {
@@ -61,6 +93,7 @@ function MemberDrawer({ id, onClose, onChanged, toast }) {
           {u.isSuspended
             ? <button className="ad-btn ad-btn-primary" disabled={busy} onClick={() => patch({ suspended: false }, "Suspension lifted")}>Lift suspension</button>
             : <button className="ad-btn ad-btn-ghost" disabled={busy} onClick={() => setConfirm("suspend")}>Suspend</button>}
+          <button className="ad-btn ad-btn-ghost" disabled={busy} onClick={() => setConfirm("signout")} title="End every login session"><LogOut size={14} /> Sign out</button>
           {me?.role === "admin" && u.role !== "admin" && (
             <button className="ad-btn ad-btn-danger" disabled={busy} onClick={() => setConfirm("remove")}>Remove</button>
           )}
@@ -76,18 +109,24 @@ function MemberDrawer({ id, onClose, onChanged, toast }) {
               <div className="ad-person-sub">@{u.username}</div>
               <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                 <Badge tone={ROLE_TONE[u.role]}>{u.role}</Badge>
-                <Badge tone={u.isSuspended ? "bad" : "ok"}>{u.isSuspended ? "suspended" : "active"}</Badge>
+                {statusBadge(u)}
               </div>
             </div>
           </div>
 
-          {u.isSuspended && u.suspendedReason && <p className="ad-flags" style={{ marginTop: 14 }}>Reason: {u.suspendedReason}</p>}
+          {u.isSuspended && (
+            <p className="ad-flags" style={{ marginTop: 14 }}>
+              Suspended {u.suspendedUntil ? <>until <strong>{untilText(u.suspendedUntil)}</strong> (lifts automatically)</> : <strong>until lifted by hand</strong>}
+              {u.suspendedReason ? <> · Reason: {u.suspendedReason}</> : null}
+            </p>
+          )}
 
           <dl className="ad-kv">
             <dt>Email</dt><dd>{u.email}</dd>
             <dt>Joined</dt><dd>{new Date(u.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</dd>
             <dt>Last active</dt><dd>{u.isOnline ? "Online now" : timeAgo(u.lastActiveAt)}</dd>
             <dt>Sign-in</dt><dd style={{ textTransform: "capitalize" }}>{u.provider || "email"}</dd>
+            {(u.currentCity || u.country) && <><dt>Location</dt><dd><MapPin size={12} style={{ verticalAlign: -1 }} /> {[u.currentCity, u.country].filter(Boolean).join(", ")}</dd></>}
             {u.churchName && <><dt>Church</dt><dd>{u.churchName}{u.churchRole ? ` · ${u.churchRole}` : ""}</dd></>}
             <dt>Activity</dt><dd>{u.postCount} posts · {u.followers} followers · {u.connections} connections</dd>
             <dt>Reports</dt><dd>{u.reportsAgainst ? <Badge tone="bad">{u.reportsAgainst} against them</Badge> : "None"}</dd>
@@ -105,7 +144,10 @@ function MemberDrawer({ id, onClose, onChanged, toast }) {
             </label>
           )}
 
-          <Link to={`/profile/${u._id}`} className="ad-btn ad-btn-ghost ad-btn-sm"><ExternalLink size={14} /> View profile</Link>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link to={`/profile/${u._id}`} className="ad-btn ad-btn-ghost ad-btn-sm"><ExternalLink size={14} /> View profile</Link>
+            <Link to={`/admin/posts?user=${u._id}&name=${encodeURIComponent(u.name || "")}`} className="ad-btn ad-btn-ghost ad-btn-sm"><FileText size={14} /> Their posts</Link>
+          </div>
 
           {u.recentPosts?.length > 0 && (
             <>
@@ -126,22 +168,52 @@ function MemberDrawer({ id, onClose, onChanged, toast }) {
       <Confirm
         open={confirm === "suspend"}
         title={`Suspend ${u?.name}?`}
-        text="They’ll be signed out everywhere and can’t sign back in until you lift it."
+        text="They’re signed out everywhere immediately and can’t sign back in while the suspension lasts."
         confirmLabel="Suspend"
         danger
         withReason
         onCancel={() => setConfirm(null)}
-        onConfirm={async (reason) => { await patch({ suspended: true, reason }, "Member suspended"); setConfirm(null); }}
+        onConfirm={async (reason) => {
+          await patch(
+            { suspended: true, reason, durationHours: Number(hours) },
+            hours === "0" ? "Member suspended until lifted" : `Member suspended for ${DURATIONS.find((d) => d.value === hours)?.label}`
+          );
+          setConfirm(null);
+        }}
+      >
+        <label className="ad-field">
+          <span>How long</span>
+          <div className="ad-duration">
+            {DURATIONS.map((d) => (
+              <button key={d.value} type="button" className={hours === d.value ? "is-on" : ""} onClick={() => setHours(d.value)}>{d.label}</button>
+            ))}
+          </div>
+        </label>
+      </Confirm>
+      <Confirm
+        open={confirm === "signout"}
+        title={`Sign ${u?.name} out everywhere?`}
+        text="Every device they’re signed in on is logged out. They can sign straight back in — use Suspend to keep them out."
+        confirmLabel="Sign out everywhere"
+        onCancel={() => setConfirm(null)}
+        onConfirm={async () => { await signOutEverywhere(); setConfirm(null); }}
       />
       <Confirm
         open={confirm === "remove"}
         title={`Remove ${u?.name}?`}
-        text="Their account is closed and hidden. Posts stay in the database for records but are no longer reachable from their profile."
+        text="Their account is closed, they’re signed out everywhere and can’t sign in again. This can’t be undone from the console."
         confirmLabel="Remove member"
         danger
+        withReason
+        reasonLabel="Reason (kept in the audit log)"
         onCancel={() => setConfirm(null)}
-        onConfirm={async () => { await remove(); setConfirm(null); }}
-      />
+        onConfirm={async (reason) => { await remove(reason); setConfirm(null); }}
+      >
+        <label className="ad-check-row">
+          <input type="checkbox" checked={removePosts} onChange={(e) => setRemovePosts(e.target.checked)} />
+          <span>Also remove all of their posts from every feed</span>
+        </label>
+      </Confirm>
     </Drawer>
   );
 }
@@ -220,7 +292,7 @@ export default function Members() {
                       </td>
                       <td className="hide-sm">{u.email}</td>
                       <td><Badge tone={ROLE_TONE[u.role]}>{u.role === "user" ? "member" : u.role}</Badge></td>
-                      <td><Badge tone={u.isSuspended ? "bad" : "ok"}>{u.isSuspended ? "suspended" : "active"}</Badge></td>
+                      <td>{statusBadge(u)}</td>
                       <td className="hide-sm">{new Date(u.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</td>
                       <td className="hide-sm">{u.isOnline ? "now" : timeAgo(u.lastActiveAt)}</td>
                     </tr>

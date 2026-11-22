@@ -103,7 +103,7 @@ const PostViewer = ({ feed, currentIndex, onClose, onNavigate, currentUser }) =>
               size={48}
             />
             <div className="flex flex-col">
-              <span className="font-semibold">{post.user?.full_name}</span>
+              <span className="font-semibold">{post.user?.name || post.user?.full_name || post.user?.username}</span>
               <span className="text-xs text-gray-500">
                 @{post.user?.username} • {moment(post.createdAt).fromNow()}
               </span>

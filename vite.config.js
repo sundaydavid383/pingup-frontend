@@ -43,22 +43,32 @@ export default defineConfig(({ mode }) => ({
         'favicon.ico',
         'favicon-32x32.png',
         'apple-touch-icon.png',
+        'icons/badge-96.png',
         'sitemap.xml',       // <-- Add this
         'robots.txt'
       ],
 
+      // The single app manifest (installing to the Home Screen / Start menu is
+      // what enables notifications on iPhone and iPad).
       manifest: {
+        id: '/',
         name: 'SpringsCircle',
         short_name: 'SpringsCircle',
         description: 'Connect, grow spiritually, and walk daily in faith',
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#f3f0f0ff',
-        theme_color: '#1e40af',
+        display_override: ['window-controls-overlay', 'standalone'],
+        background_color: '#ffffff',
+        theme_color: '#2f5bd8',
+        categories: ['social', 'lifestyle'],
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          // The logo sits well inside the safe zone, so it also works as a
+          // maskable icon (Android shapes it into a circle/squircle).
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
         ]
       },
 

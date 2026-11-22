@@ -35,7 +35,8 @@ axiosBase.interceptors.response.use(
      const status = error.response?.status;
      const code = error.response?.data?.code;
      // 403 FORBIDDEN_ROLE just means "not allowed to do this" — never a logout.
-     const authFailed = status === 401 || (status === 403 && code === "SUSPENDED");
+     // ADMIN_OTP_REQUIRED (admin console step-up) is handled by AdminGate, not a logout.
+     const authFailed = status === 401 || (status === 403 && (code === "SUSPENDED" || code === "LOCATION_BLOCKED"));
      if (authFailed && localStorage.getItem("token")) {
        console.warn("⚠️ Unauthorized — logging out...");
        // Soft logout: AuthContext clears state and the router shows the

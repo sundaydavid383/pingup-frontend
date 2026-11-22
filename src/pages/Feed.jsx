@@ -19,8 +19,11 @@ import RefreshButton from "../component/shared/RefreshButton";
 import CustomAlert from "../component/shared/CustomAlert";
 import { EmptyFeed } from "../component/staterep/EmptyFeed";
 import CreatePostTrigger from "../component/shared/CreatePostTrigger";
+import LiveNowStrip from "../component/live/LiveNowStrip";
 import DailyGuidance from "../component/accountability/DailyGuidance";
 import "../styles/postcard.css";
+import { readCache, writeCache, stampCache, useScrollMemory } from "../utils/pageCache";
+import { usePageVisibility } from "../context/PageActivity";
 // ✅ Use your existing socket from SocketContext
 import { useSocket } from "../context/SocketContext";
 
@@ -59,6 +62,8 @@ const Feed = () => {
   // ✅ FIX 5: One sentinel ref for the IntersectionObserver — replaces both
   //    InfiniteScrollTrigger and useInView so only one trigger fires
   const sentinelRef = useRef(null);
+  // When the posts on screen were loaded from the server (drives the cache clock).
+  const fetchedAtRef = useRef(0);
 
   const navigate = useNavigate();
   const showAlert = (message, type = "info") => setAlert({ show: true, message, type });
@@ -134,6 +139,7 @@ const Feed = () => {
 
         if (reset) {
           setFeeds(dedupePosts(posts));
+          fetchedAtRef.current = Date.now();
         } else {
           setFeeds((prev) => dedupePosts([...prev, ...posts]));
         }
@@ -144,8 +150,9 @@ const Feed = () => {
       } catch (err) {
         console.error("Feed fetch error:", err.message);
         if (reset) {
-          const cached = localStorage.getItem("springscirclefeeds");
-          if (cached) setFeeds(dedupePosts(JSON.parse(cached)));
+          // Offline / server error: keep showing the last feed we had.
+          const cached = readCache(`feed:${user?._id}`, 0);
+          if (cached?.posts?.length) setFeeds(dedupePosts(cached.posts));
         }
         setError("Failed to load live feed, showing fallback data.");
         setHasMore(false);
@@ -156,7 +163,7 @@ const Feed = () => {
         setLoadingMore(false);
       }
     },
-    [authHeaders, BASE]
+    [authHeaders, BASE, user?._id]
     // ✅ loadingMoreRef intentionally NOT in deps — refs are stable and never need to be
   );
 
@@ -210,16 +217,30 @@ useEffect(() => {
     );
   };
 
-  const FEED_SCROLL_KEY = "feed_scroll_position";
-  const FEED_DATA_KEY = "feed_cached_data";
-  const FEED_TIMESTAMP_KEY = "feed_cached_timestamp";
-  const CACHE_TTL = 5 * 60 * 1000;
+  // ── Cache: coming back to the feed shows exactly what you were reading ──
+  // The feed is only reloaded from the server when the cache is older than
+  // FEED_TTL, or when you tap Refresh / "New posts" (or right after posting).
+  const FEED_KEY = "feed";
+  const FEED_TTL = 15 * 60 * 1000;
   const JUST_POSTED_KEY = "just_posted";
   const JUST_POSTED_TTL = 60 * 1000;
+
+  // Starts remembering the scroll position as soon as posts are on screen,
+  // and puts you back where you were when they came from the cache.
+  const { resetScroll } = useScrollMemory(FEED_KEY, { ref: mainRef, ready: !loadingInitial && feeds.length > 0 });
+
+  // Back on the feed after a while: offer fresh posts (like X) instead of
+  // reloading under your thumb.
+  usePageVisibility({
+    onShow: () => {
+      if (fetchedAtRef.current && Date.now() - fetchedAtRef.current > FEED_TTL) setNewPostsBanner(true);
+    },
+  });
 
   const handleRefresh = () => {
     setIsRefreshing(true);
     setNewPostsBanner(false);
+    resetScroll("smooth");
     fetchFeeds(true);
   };
 
@@ -229,11 +250,7 @@ useEffect(() => {
     }
   }, [loadingInitial, isRefreshing]);
 
-  // ✅ FIX 4: initializeFeed — fetchFeeds and getLocation added to the ref so the
-  //    effect always calls the current version, but we still only re-run on user change.
-  //    We do this with a ref trick: store latest callbacks in a ref, call via ref inside
-  //    the effect. This avoids stale closures without adding them to the dep array
-  //    (which would cause infinite re-runs since fetchFeeds is a new function on each render).
+  // Latest callbacks via refs, so the init effect only re-runs when the user changes.
   const fetchFeedsRef = useRef(fetchFeeds);
   const getLocationRef = useRef(getLocation);
   useEffect(() => { fetchFeedsRef.current = fetchFeeds; }, [fetchFeeds]);
@@ -243,65 +260,57 @@ useEffect(() => {
     const initializeFeed = async () => {
       if (!user?._id) return;
 
+      // Just published a post: show the fresh feed from the top so it's there.
       const justPostedRaw = sessionStorage.getItem(JUST_POSTED_KEY);
       if (justPostedRaw) {
-        // ✅ Clear BEFORE any async work so re-mounts don't re-pin
         sessionStorage.removeItem(JUST_POSTED_KEY);
         try {
           const { post: newPost, timestamp } = JSON.parse(justPostedRaw);
           if (newPost && Date.now() - timestamp < JUST_POSTED_TTL) {
+            resetScroll("auto");
             await fetchFeedsRef.current(true);
-            await getLocationRef.current(user._id);
+            getLocationRef.current(user._id);
             return;
           }
-        } catch (e) { /* ignore */ }
+        } catch { /* ignore */ }
       }
 
-      const cachedData = sessionStorage.getItem(FEED_DATA_KEY);
-      const cachedTime = sessionStorage.getItem(FEED_TIMESTAMP_KEY);
-      const isStale = !cachedTime || Date.now() - parseInt(cachedTime) > CACHE_TTL;
-      const savedScroll = sessionStorage.getItem(FEED_SCROLL_KEY);
-
-      if (cachedData && !isStale) {
-        try {
-          const parsed = JSON.parse(cachedData);
-          setFeeds(dedupePosts(parsed));
-          setLoadingInitial(false);
-          if (savedScroll && mainRef.current) {
-            mainRef.current.scrollTo({ top: parseInt(savedScroll, 10), behavior: "auto" });
-          }
-        } catch (e) {
-          await fetchFeedsRef.current(true);
-        }
-      } else {
-        await fetchFeedsRef.current(true);
-        if (savedScroll && mainRef.current) {
-          mainRef.current.scrollTo({ top: parseInt(savedScroll, 10), behavior: "auto" });
-        }
+      const cached = readCache(`${FEED_KEY}:${user._id}`, FEED_TTL);
+      if (cached?.posts?.length) {
+        // Same posts, same "load more" position, same scroll spot — no request.
+        pageRef.current = cached.page || 1;
+        sessionIdRef.current = cached.sessionId || null;
+        fetchedAtRef.current = cached.fetchedAt || Date.now();
+        setHasMore(cached.hasMore ?? true);
+        setFeeds(dedupePosts(cached.posts));
+        setLoadingInitial(false);
+        return; // location was already sent on the first visit
       }
 
-      await getLocationRef.current(user._id);
+      // Nothing cached (or it's too old): load fresh, from the top.
+      resetScroll("auto");
+      await fetchFeedsRef.current(true);
+      getLocationRef.current(user._id);
     };
 
     initializeFeed();
-  }, [user?._id]); // ✅ Only user._id — fetchFeeds/getLocation accessed via stable refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?._id]);
 
+  // Keep the cache in step with what's on screen (likes, new pages, deletions…).
   useEffect(() => {
-    const container = mainRef.current;
-    if (!container) return;
-    const handleScroll = () => {
-      sessionStorage.setItem(FEED_SCROLL_KEY, container.scrollTop.toString());
-    };
-    container.addEventListener("scroll", handleScroll, { passive: true });
-    return () => container.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  useEffect(() => {
-    if (feeds?.length > 0) {
-      sessionStorage.setItem(FEED_DATA_KEY, JSON.stringify(feeds));
-      sessionStorage.setItem(FEED_TIMESTAMP_KEY, Date.now().toString());
-    }
-  }, [feeds]);
+    if (!user?._id || loadingInitial || !feeds?.length) return;
+    const key = `${FEED_KEY}:${user._id}`;
+    writeCache(key, {
+      posts: feeds,
+      page: pageRef.current,
+      sessionId: sessionIdRef.current,
+      hasMore,
+      fetchedAt: fetchedAtRef.current,
+    });
+    // The cache clock starts when the posts were fetched, not on every like.
+    if (fetchedAtRef.current && Date.now() - fetchedAtRef.current < 2000) stampCache(key);
+  }, [feeds, hasMore, loadingInitial, user?._id]);
 
   return (
     <div className="w-full h-full no-scrollbar bg-[var(--off-white)] flex justify-center relative overflow-hidden">
@@ -327,6 +336,10 @@ useEffect(() => {
           )}
 
           <StoriesBar />
+
+          <div className="max-w-[500px] mx-auto px-2 sm:px-0">
+            <LiveNowStrip />
+          </div>
 
           {error && (
             <div className="feed-pill feed-pill--error">{error}</div>

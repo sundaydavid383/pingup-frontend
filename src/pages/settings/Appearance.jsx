@@ -12,8 +12,9 @@ const FONT_OPTIONS = [
   { value: "xlarge", label: "Larger" },
 ];
 
-// Server enum only knows light/dark/system; named accent themes are stored locally.
-const serverTheme = (t) => (t === "Default" ? "light" : t === "Dark" ? "dark" : t === "system" ? "system" : undefined);
+// Every theme (including the named accent themes) is saved to the account,
+// so it follows you to your other devices.
+const serverTheme = (t) => (t === "Default" ? "light" : t === "Dark" ? "dark" : t);
 
 export default function Appearance() {
   const { currentTheme, setCurrentTheme, fontSize, setFontSize } = useTheme();
@@ -23,8 +24,7 @@ export default function Appearance() {
 
   const pickTheme = (key) => {
     setCurrentTheme(key);
-    const t = serverTheme(key);
-    if (t) queue({ theme: t });
+    queue({ theme: serverTheme(key) });
   };
   const pickFont = (size) => {
     setFontSize(size);
@@ -35,7 +35,7 @@ export default function Appearance() {
 
   return (
     <>
-      <Section eyebrow="Appearance" title="Accent theme" desc="Colours the whole app — buttons, highlights, chat and backgrounds. Dark switches every screen to dark." status={status}>
+      <Section eyebrow="Appearance" title="Accent theme" desc="Colours the whole app — buttons, highlights, chat and backgrounds. Dark switches every screen to dark. Saved to your account, so it follows you to your other devices." status={status}>
         <div className="st-swatches" role="radiogroup" aria-label="Theme">
           {themes.map(([key, t]) => {
             const active = currentTheme === key || (key === "Default" && currentTheme === "light") || (key === "Dark" && currentTheme === "dark");

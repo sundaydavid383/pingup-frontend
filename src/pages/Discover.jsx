@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import axios from "axios";
 import { Users, Search, X, RefreshCw } from "lucide-react";
+import { useScrollMemory } from "../utils/pageCache";
 import UserCard from "../component/UserCard";
 import InfiniteScrollTrigger from "../component/InfiniteScrollTrigger";
 import { useAuth } from "../context/AuthContext";
@@ -10,7 +11,9 @@ const DISCOVER_DATA_KEY       = "discover_cached_data";
 const DISCOVER_TIMESTAMP_KEY  = "discover_cached_timestamp";
 // Relationship state (isFollowing, connectionStatus) is volatile — cache it
 // for only 60 seconds so stale buttons don't linger after actions.
-const CACHE_TTL = 60 * 1000;
+// Coming back within this time shows the same people in the same order;
+// the refresh button always loads a fresh set.
+const CACHE_TTL = 10 * 60 * 1000;
 
 export default function Discover() {
   const BASE = (import.meta.env.VITE_SERVER || "").replace(/\/$/, "");
@@ -194,6 +197,9 @@ export default function Discover() {
     }
   }, [hasMore, loadingMore, loadingInitial, BASE, searchUsers]);
 
+  // Return to the same spot in the list (restored once the cards are drawn).
+  const { resetScroll } = useScrollMemory("discover", { ready: !loadingInitial && users.length > 0 });
+
   // ── Initial load ──────────────────────────────────────────────────────────
   useEffect(() => {
     isSearchMode.current = false;
@@ -202,6 +208,7 @@ export default function Discover() {
 
   // ── Refresh ───────────────────────────────────────────────────────────────
   const handleRefresh = () => {
+    resetScroll("smooth");
     seedRef.current = String(Date.now()); 
     clearCache();                  // bust the cache so fresh data loads
     isSearchMode.current = false;

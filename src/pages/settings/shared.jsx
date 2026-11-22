@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { Check, Loader2 } from "lucide-react";
 import axiosBase from "../../utils/axiosBase";
+import { usePageVisibility } from "../../context/PageActivity";
 
 /* ── Settings data: loaded once by the shell, shared by every section ── */
 const SettingsDataContext = createContext(null);
@@ -20,6 +21,8 @@ export function SettingsDataProvider({ children }) {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  // Coming back to Settings: refresh the values quietly (no skeleton, same tab and spot).
+  usePageVisibility({ onShow: () => load() });
 
   /** Merge a partial update into the cached settings (after a successful save). */
   const merge = useCallback((path, values) => {

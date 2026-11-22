@@ -11,6 +11,7 @@ import "../styles/authcontainer.css";
 // Google sign-in returns short error codes — show people a sentence instead.
 const AUTH_ERRORS = {
   AccountSuspended: "Your account is suspended. Contact support if you think this is a mistake.",
+  LocationBlocked: "SpringsCircle isn’t available from your location.",
   GoogleLoginFailed: "Google sign-in didn't work. Please try again.",
   RedirectFailed: "Google sign-in didn't finish. Please try again.",
   NoCode: "Google sign-in was cancelled.",

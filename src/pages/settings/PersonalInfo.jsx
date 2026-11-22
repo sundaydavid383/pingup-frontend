@@ -32,9 +32,10 @@ export default function PersonalInfo() {
     if (f.dob && f.dob > today) return setErr("Your birthday can’t be in the future.");
     setBusy(true);
     try {
-      await axiosBase.put("/api/settings/personal-info", { dob: f.dob || undefined, gender: f.gender || undefined, location: f.location.trim() });
+      // Empty values clear the field on the account.
+      await axiosBase.put("/api/settings/personal-info", { dob: f.dob || null, gender: f.gender || null, location: f.location.trim() });
       merge("root", { personalInfo: { dob: f.dob || null, gender: f.gender, location: f.location.trim() } });
-      if (user) updateUser({ ...user, dob: f.dob || user.dob, gender: f.gender || user.gender, location: f.location.trim() });
+      if (user) updateUser({ ...user, dob: f.dob || null, gender: f.gender || "", location: f.location.trim() });
       toast.success("Saved");
     } catch (e2) {
       setErr(e2.response?.data?.message || "Couldn’t save your details");

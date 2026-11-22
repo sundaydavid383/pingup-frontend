@@ -1,844 +1,15 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import axios from "axios";
-import { X, Image, Video as VideoIcon, Trash2, Headphones, Youtube, Link, AlertCircle } from "lucide-react";
+import { X, Image, Video as VideoIcon, Trash2, Headphones, Youtube, Link, AlertCircle, ArrowLeft, Mic, Square } from "lucide-react";
 import CustomAlert from "../component/shared/CustomAlert";
 import location from "../utils/location";
-import BackButton from "../component/shared/BackButton";
 import ProfileAvatar from "../component/shared/ProfileAvatar";
 import AudioMessage from "../component/shared/AudioMessage";
 import { useNavigate } from "react-router-dom";
+import "../styles/create-post.css";
 
 /* ─── Scoped styles ─────────────────────────────────────────────────────── */
-const styles = `
-  @import url('https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&display=swap');
-
-  .cp-page {
-    min-height: 100svh;
-    background: linear-gradient(160deg, #f0f4ff 0%, #ffffff 55%, #f8f0ff 100%);
-    padding: 24px 16px 48px;
-    position: relative;
-    overflow-x: hidden;
-  }
-
-  /* Ambient mesh blobs */
-  .cp-page::before, .cp-page::after {
-    content: '';
-    position: fixed;
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 0;
-    filter: blur(80px);
-    opacity: 0.35;
-  }
-  .cp-page::before {
-    width: 500px; height: 500px;
-    top: -120px; left: -120px;
-    background: radial-gradient(circle, rgba(var(--primary-rgb),0.28) 0%, transparent 70%);
-  }
-  .cp-page::after {
-    width: 400px; height: 400px;
-    bottom: 0; right: -80px;
-    background: radial-gradient(circle, rgba(79,120,230,0.22) 0%, transparent 70%);
-  }
-
-  .cp-inner {
-    max-width: 680px;
-    margin: 0 auto;
-    position: relative;
-    z-index: 1;
-  }
-
-  /* Page header */
-  .cp-head {
-    margin-bottom: 24px;
-    padding-top: 8px;
-  }
-  .cp-head-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-    color: var(--primary-color);
-    background: rgba(var(--primary-rgb),0.08);
-    border: 1px solid rgba(var(--primary-rgb),0.16);
-    padding: 3px 10px;
-    border-radius: 99px;
-    margin-bottom: 10px;
-  }
-  .cp-head-title {
-    font-family: 'Sora', sans-serif;
-    font-size: 26px;
-    font-weight: 700;
-    color: var(--secondary);
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-    margin: 0 0 6px;
-  }
-  .cp-head-sub {
-    font-size: 13.5px;
-    color: var(--text-muted);
-    margin: 0;
-  }
-
-  /* Card */
-  .cp-card {
-    background: rgba(255,255,255,0.88);
-    backdrop-filter: blur(20px);
-    border-radius: 20px;
-    border: 1px solid rgba(var(--primary-rgb),0.1);
-    box-shadow:
-      0 1px 3px rgba(var(--primary-rgb),0.06),
-      0 12px 40px rgba(var(--primary-rgb),0.09),
-      0 32px 64px rgba(5,13,58,0.06);
-    padding: 24px;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    position: relative;
-    overflow: hidden;
-  }
-
-  /* Card inner top glow */
-  .cp-card::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 1px;
-    background: linear-gradient(90deg, transparent 0%, rgba(var(--primary-rgb),0.25) 40%, rgba(79,120,230,0.2) 70%, transparent 100%);
-    pointer-events: none;
-  }
-
-  /* User row */
-  .cp-user-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .cp-user-info h2 {
-    font-family: 'Sora', sans-serif;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--secondary);
-    margin: 0 0 2px;
-    letter-spacing: -0.01em;
-  }
-  .cp-user-info p {
-    font-size: 12px;
-    color: var(--text-muted);
-    margin: 0;
-  }
-
-  /* Composer area */
-  .cp-composer {
-    position: relative;
-  }
-  .cp-textarea {
-    width: 100%;
-    resize: none;
-    outline: none;
-    border: none;
-    background: transparent;
-    font-size: 15px;
-    font-family: inherit;
-    color: var(--text-dark);
-    line-height: 1.65;
-    transition: all 0.2s ease;
-    min-height: 90px;
-    max-height: 49vh;
-    overflow-y: auto;
-    display: block;
-    padding: 0;
-  }
-  .cp-textarea::placeholder {
-    color: #b0bcd6;
-    font-style: italic;
-  }
-  .cp-textarea:disabled {
-    opacity: 0.5;
-  }
-
-  /* Divider line under textarea */
-  .cp-composer-rule {
-    height: 1.5px;
-    background: linear-gradient(90deg, var(--primary-color) 0%, rgba(var(--primary-rgb),0.15) 60%, transparent 100%);
-    border-radius: 99px;
-    margin-top: 8px;
-    transition: opacity 0.2s;
-  }
-  .cp-char-count {
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    text-align: right;
-    margin-top: 6px;
-    font-variant-numeric: tabular-nums;
-  }
-  .cp-char-count.near-limit {
-    color: var(--warning);
-    font-weight: 600;
-  }
-  .cp-char-count.at-limit {
-    color: var(--danger);
-    font-weight: 700;
-  }
-
-  /* Visibility row */
-  .cp-visibility-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .cp-visibility-label {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .cp-visibility-select {
-    appearance: none;
-    background: var(--color-6);
-    border: 1.5px solid rgba(var(--primary-rgb),0.18);
-    border-radius: 8px;
-    padding: 6px 28px 6px 12px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--primary-color);
-    cursor: pointer;
-    outline: none;
-    transition: all 0.2s;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%233b5ccb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 10px center;
-    font-family: inherit;
-  }
-  .cp-visibility-select:hover, .cp-visibility-select:focus {
-    border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba(var(--primary-rgb),0.1);
-  }
-
-  /* YouTube section */
-  .cp-yt-section {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .cp-yt-label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--text-dark);
-  }
-  .cp-yt-label svg { color: #ff0000; }
-  .cp-yt-input-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 12px;
-    border-radius: 11px;
-    border: 1.5px solid var(--input-border);
-    background: var(--off-white);
-    transition: all 0.2s ease;
-    min-height: 42px;
-  }
-  .cp-yt-input-wrap.has-preview {
-    border-color: var(--primary-color);
-    background: var(--color-6);
-    box-shadow: 0 0 0 3px rgba(var(--primary-rgb),0.08);
-  }
-  .cp-yt-input-wrap.has-error {
-    border-color: var(--error);
-    background: rgba(239,68,68,0.04);
-  }
-  .cp-yt-input-wrap svg { color: var(--text-secondary); flex-shrink: 0; }
-  .cp-yt-input {
-    flex: 1;
-    border: none;
-    background: transparent;
-    outline: none;
-    font-size: 13px;
-    font-family: inherit;
-    color: var(--text-dark);
-    padding: 10px 0;
-  }
-  .cp-yt-input::placeholder { color: #b0bcd6; }
-  .cp-yt-remove {
-    width: 26px; height: 26px;
-    border-radius: 50%;
-    background: rgba(239,68,68,0.1);
-    border: none;
-    cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    color: var(--danger);
-    transition: all 0.18s;
-    flex-shrink: 0;
-  }
-  .cp-yt-remove:hover { background: rgba(239,68,68,0.2); transform: scale(1.1); }
-  .cp-yt-error {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    color: var(--error);
-    padding: 0 2px;
-  }
-  .cp-yt-preview {
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid rgba(var(--primary-rgb),0.2);
-    box-shadow: 0 4px 16px rgba(var(--primary-rgb),0.1);
-  }
-  .cp-yt-preview-iframe-wrap {
-    position: relative;
-    width: 100%;
-    padding-bottom: 56.25%;
-  }
-  .cp-yt-preview-iframe-wrap iframe {
-    position: absolute;
-    top: 0; left: 0;
-    width: 100%; height: 100%;
-  }
-  .cp-yt-preview-meta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    background: var(--color-6);
-    border-top: 1px solid rgba(var(--primary-rgb),0.1);
-  }
-  .cp-yt-preview-meta span {
-    font-size: 11.5px;
-    color: var(--text-muted);
-  }
-  .cp-yt-preview-meta span:last-child {
-    color: var(--primary-color);
-    font-weight: 600;
-  }
-
-  /* Media thumbnails */
-  .cp-media-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .cp-thumb {
-    position: relative;
-    border-radius: 10px;
-    overflow: hidden;
-    border: 1.5px solid rgba(var(--primary-rgb),0.1);
-    background: var(--off-white);
-    flex-shrink: 0;
-  }
-  .cp-thumb-img {
-    width: 90px; height: 90px;
-    object-fit: cover;
-    display: block;
-  }
-  .cp-thumb-vid {
-    width: 128px; height: 80px;
-    object-fit: contain;
-    display: block;
-  }
-  .cp-thumb-remove {
-    position: absolute;
-    top: 5px; right: 5px;
-    width: 22px; height: 22px;
-    border-radius: 50%;
-    background: rgba(5,13,58,0.7);
-    border: none;
-    cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    color: #fff;
-    backdrop-filter: blur(4px);
-    transition: all 0.18s;
-    z-index: 2;
-  }
-  .cp-thumb-remove:hover { background: var(--danger); transform: scale(1.1); }
-
-  /* Toolbar & footer */
-  .cp-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding-top: 16px;
-    border-top: 1px solid rgba(var(--primary-rgb),0.1);
-  }
-  .cp-tools {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  /* Tool button base */
-  .cp-tool-btn {
-    width: 40px; height: 40px;
-    border-radius: 10px;
-    border: 1.5px solid rgba(var(--primary-rgb),0.14);
-    background: var(--off-white);
-    display: flex; align-items: center; justify-content: center;
-    cursor: pointer;
-    color: var(--text-muted);
-    transition: all 0.2s cubic-bezier(.4,0,.2,1);
-    position: relative;
-    flex-shrink: 0;
-  }
-  .cp-tool-btn:hover {
-    border-color: var(--primary-color);
-    background: var(--color-6);
-    color: var(--primary-color);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 10px rgba(var(--primary-rgb),0.14);
-  }
-  .cp-tool-btn.active {
-    background: var(--primary-color);
-    border-color: var(--primary-color);
-    color: #fff;
-    box-shadow: 0 4px 12px rgba(var(--primary-rgb),0.3);
-  }
-  .cp-tool-btn.recording {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: #fff;
-    animation: cp-pulse 1.2s ease-in-out infinite;
-    box-shadow: 0 0 0 0 rgba(220,38,38,0.4);
-  }
-  @keyframes cp-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.35); }
-    50% { box-shadow: 0 0 0 6px rgba(220,38,38,0); }
-  }
-  .cp-tool-btn.rec-dot::after {
-    content: '';
-    position: absolute;
-    top: 6px; right: 6px;
-    width: 7px; height: 7px;
-    background: var(--danger);
-    border-radius: 50%;
-    animation: cp-blink 1s step-start infinite;
-  }
-  @keyframes cp-blink {
-    0%,100%{opacity:1} 50%{opacity:0}
-  }
-
-  .cp-tool-divider {
-    width: 1px; height: 24px;
-    background: rgba(var(--primary-rgb),0.12);
-    margin: 0 2px;
-    flex-shrink: 0;
-  }
-
-  /* Audio preview inline */
-  .cp-audio-preview {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: var(--color-6);
-    border: 1.5px solid rgba(var(--primary-rgb),0.15);
-    border-radius: 10px;
-    padding: 6px 10px;
-    margin-top: 4px;
-  }
-  .cp-audio-remove {
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: var(--danger);
-    display: flex; align-items: center;
-    transition: all 0.18s;
-    flex-shrink: 0;
-  }
-  .cp-audio-remove:hover { transform: scale(1.15); }
-
-  /* Action buttons */
-  .cp-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .cp-cancel-btn {
-    padding: 9px 18px;
-    background: rgba(220,38,38,0.08);
-    color: var(--danger);
-    border: 1.5px solid rgba(220,38,38,0.2);
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    transition: all 0.2s;
-    white-space: nowrap;
-  }
-  .cp-cancel-btn:hover {
-    background: rgba(220,38,38,0.14);
-    border-color: var(--danger);
-  }
-  .cp-publish-btn {
-    padding: 9px 24px;
-    background: linear-gradient(135deg, var(--primary-color) 0%, var(--primary) 100%);
-    color: #fff;
-    border: none;
-    border-radius: 10px;
-    font-size: 13.5px;
-    font-weight: 700;
-    font-family: 'Sora', sans-serif;
-    cursor: pointer;
-    transition: all 0.22s cubic-bezier(.4,0,.2,1);
-    white-space: nowrap;
-    letter-spacing: -0.01em;
-    box-shadow: 0 4px 14px rgba(var(--primary-rgb),0.3);
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .cp-publish-btn:hover:not(:disabled) {
-    background: linear-gradient(135deg, var(--primary) 0%, #1e3a8a 100%);
-    box-shadow: 0 6px 20px rgba(var(--primary-rgb),0.4);
-    transform: translateY(-1px);
-  }
-  .cp-publish-btn:active:not(:disabled) { transform: translateY(0); }
-  .cp-publish-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none !important; }
-  .cp-publish-dot {
-    width: 7px; height: 7px;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.6);
-    animation: cp-blink 1s step-start infinite;
-  }
-
-  /* Upload progress */
-  .cp-progress-wrap {
-    width: 100%;
-    margin-top: 4px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .cp-progress-label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-  .cp-progress-label span:last-child {
-    font-weight: 700;
-    color: var(--primary-color);
-    font-variant-numeric: tabular-nums;
-  }
-  .cp-progress-track {
-    width: 100%;
-    height: 5px;
-    background: var(--color-6);
-    border-radius: 99px;
-    overflow: hidden;
-  }
-  .cp-progress-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--primary-color) 0%, var(--hover-dark) 100%);
-    border-radius: 99px;
-    transition: width 0.3s ease;
-  }
-  .cp-progress-fill.processing {
-    width: 100% !important;
-    animation: cp-shimmer 1.4s linear infinite;
-    background-size: 200% 100%;
-    background-image: linear-gradient(90deg, var(--primary-color) 0%, var(--hover-dark) 40%, var(--primary-color) 100%);
-  }
-  @keyframes cp-shimmer {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
-  }
-
-  /* Spin icon */
-  .cp-spin {
-    animation: cp-rotate 0.8s linear infinite;
-    display: inline-block;
-  }
-  @keyframes cp-rotate { to { transform: rotate(360deg); } }
-
-  /* Responsive */
-  @media (max-width: 640px) {
-    .cp-page { padding: 16px 12px 40px; }
-    .cp-head-title { font-size: 22px; }
-    .cp-card { padding: 18px 16px; gap: 16px; }
-    .cp-footer { gap: 8px; }
-    .cp-publish-btn { flex: 1; justify-content: center; }
-  }
-    /* ── Toxicity inline banner ─────────────────────────── */
-.cp-tox {
-  border-radius: 12px;
-  border: 1.5px solid rgba(220, 38, 38, 0.18);
-  overflow: hidden;
-  background: linear-gradient(
-    135deg,
-    rgba(220, 38, 38, 0.03) 0%,
-    rgba(246, 248, 255, 0.96) 100%
-  );
-  position: relative;
-  box-shadow: 0 2px 12px rgba(220, 38, 38, 0.07);
-}
-
-/* Left accent stripe */
-.cp-tox::before {
-  content: '';
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 3px;
-  background: linear-gradient(180deg, var(--danger) 0%, #f87171 100%);
-  border-radius: 12px 0 0 12px;
-  pointer-events: none;
-}
-
-/* ── Header row (always visible) ─── */
-.cp-tox-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px 9px 15px;
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.15s;
-  min-height: 42px;
-}
-.cp-tox-header:hover {
-  background: rgba(220, 38, 38, 0.04);
-}
-
-.cp-tox-icon {
-  font-size: 13px;
-  flex-shrink: 0;
-  line-height: 1;
-}
-
-.cp-tox-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--danger);
-  font-family: 'Sora', sans-serif;
-  white-space: nowrap;
-  flex-shrink: 0;
-  letter-spacing: -0.01em;
-}
-
-.cp-tox-dot {
-  width: 3px; height: 3px;
-  border-radius: 50%;
-  background: rgba(220,38,38,0.3);
-  flex-shrink: 0;
-}
-
-.cp-tox-score-badge {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 99px;
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-  border: 1px solid transparent;
-}
-
-.cp-tox-chips-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.cp-tox-chip-sm {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 99px;
-  background: rgba(220, 38, 38, 0.08);
-  border: 1px solid rgba(220, 38, 38, 0.18);
-  color: var(--danger);
-  font-family: monospace;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.cp-tox-more-count {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.cp-tox-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--primary-color);
-  background: rgba(var(--primary-rgb), 0.07);
-  border: 1px solid rgba(var(--primary-rgb), 0.14);
-  border-radius: 7px;
-  padding: 3px 9px;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  margin-left: auto;
-  font-family: inherit;
-  transition: background 0.15s, border-color 0.15s;
-}
-.cp-tox-toggle-btn:hover {
-  background: rgba(var(--primary-rgb), 0.13);
-  border-color: var(--primary-color);
-}
-
-.cp-tox-chevron {
-  display: inline-block;
-  transition: transform 0.28s cubic-bezier(.4, 0, .2, 1);
-}
-.cp-tox-chevron.open {
-  transform: rotate(180deg);
-}
-
-/* ── Expandable body ─── */
-.cp-tox-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.32s cubic-bezier(.4, 0, .2, 1);
-}
-.cp-tox-body.open {
-  grid-template-rows: 1fr;
-}
-.cp-tox-body-inner {
-  overflow: hidden;
-}
-.cp-tox-body-content {
-  padding: 12px 15px 14px;
-  border-top: 1px solid rgba(220, 38, 38, 0.1);
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-}
-
-/* Score bar */
-.cp-tox-bar-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.cp-tox-bar-track {
-  flex: 1;
-  height: 4px;
-  background: rgba(220, 38, 38, 0.1);
-  border-radius: 99px;
-  overflow: hidden;
-}
-.cp-tox-bar-fill {
-  height: 100%;
-  border-radius: 99px;
-  transition: width 0.5s cubic-bezier(.4, 0, .2, 1);
-}
-.cp-tox-bar-label {
-  font-size: 10.5px;
-  font-weight: 700;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-/* Text preview */
-.cp-tox-preview {
-  background: var(--off-white);
-  border: 1px solid rgba(220, 38, 38, 0.1);
-  border-radius: 9px;
-  padding: 9px 11px;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--text-dark);
-}
-.cp-tox-preview-eyebrow {
-  font-size: 9.5px;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.cp-tox-preview-eyebrow::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: rgba(220,38,38,0.1);
-}
-
-/* All chips row */
-.cp-tox-all-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  align-items: center;
-}
-.cp-tox-chip-full {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: rgba(220, 38, 38, 0.07);
-  border: 1px solid rgba(220, 38, 38, 0.18);
-  color: var(--danger);
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 2px 9px;
-  border-radius: 99px;
-  font-family: monospace;
-}
-.cp-tox-chip-weight {
-  font-size: 9.5px;
-  opacity: 0.6;
-}
-
-/* Footer row */
-.cp-tox-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 9px;
-  border-top: 1px solid rgba(220, 38, 38, 0.08);
-  flex-wrap: wrap;
-}
-.cp-tox-hint-text {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  line-height: 1.45;
-  flex: 1;
-  min-width: 120px;
-}
-.cp-tox-post-anyway {
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--danger);
-  background: rgba(220, 38, 38, 0.06);
-  border: 1.5px solid rgba(220, 38, 38, 0.2);
-  border-radius: 8px;
-  padding: 5px 12px;
-  cursor: pointer;
-  font-family: inherit;
-  white-space: nowrap;
-  transition: all 0.17s;
-  flex-shrink: 0;
-}
-.cp-tox-post-anyway:hover {
-  background: rgba(220, 38, 38, 0.13);
-  border-color: var(--danger);
-  transform: translateY(-1px);
-}
-`;
-
 const CreatePost = () => {
   const { user, token } = useAuth();
   const [content, setContent] = useState("");
@@ -1206,21 +377,24 @@ skipToxicityRef.current = false;
 
   return (
     <>
-      <style>{styles}</style>
-
       <div className="cp-page">
-        <BackButton top="2" right="2" />
-
-        {alert && <div style={{ position: "fixed", inset: 0, background: "rgba(5,13,58,0.35)", zIndex: 30 }} />}
+        {alert && <div className="cp-dim" />}
 
         <div className="cp-inner">
           {/* Page header */}
           <div className="cp-head">
-            <div className="cp-head-eyebrow">
-              <span>✦</span> New Post
+            <button
+              type="button"
+              className="cp-back"
+              aria-label="Go back"
+              onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/"))}
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div>
+              <h1 className="cp-head-title">Create post</h1>
+              <p className="cp-head-sub">Share a thought, a verse or a moment with your community.</p>
             </div>
-            <h1 className="cp-head-title">Create Post</h1>
-            <p className="cp-head-sub">Share your thoughts with the community</p>
           </div>
 
           {/* Main card */}
@@ -1233,9 +407,23 @@ skipToxicityRef.current = false;
                 size={48}
               />
               <div className="cp-user-info">
-                <h2>{user.full_name}</h2>
-                <p>@{user.username}</p>
+                <h2>{user?.name || user?.full_name || user?.username}</h2>
+                <p>@{user?.username}</p>
               </div>
+                <div className="cp-visibility-row">
+                  <span className="cp-visibility-label">Audience</span>
+                  <select
+                    value={visibility}
+                    onChange={(e) => setVisibility(e.target.value)}
+                    className="cp-visibility-select"
+                    aria-label="Who can see this post"
+                  >
+                    <option value="public">Public</option>
+                    <option value="friends">Friends</option>
+                    <option value="private">Only me</option>
+                    <option value="unlisted">Unlisted</option>
+                  </select>
+                </div>
             </div>
 
             {/* Composer */}
@@ -1253,21 +441,6 @@ skipToxicityRef.current = false;
               <div className={`cp-char-count ${charClass}`}>
                 {content.length} / {MAX_TEXT_LENGTH}
               </div>
-            </div>
-
-            {/* Visibility */}
-            <div className="cp-visibility-row">
-              <span className="cp-visibility-label">Visibility</span>
-              <select
-                value={visibility}
-                onChange={(e) => setVisibility(e.target.value)}
-                className="cp-visibility-select"
-              >
-                <option value="public">🌍 Public</option>
-                <option value="friends">👥 Friends</option>
-                <option value="private">🔒 Private</option>
-                <option value="unlisted">🔗 Unlisted</option>
-              </select>
             </div>
 
             {/* YouTube section — desktop only */}
@@ -1363,11 +536,11 @@ skipToxicityRef.current = false;
                 {/* Record / Stop */}
                 {!recording ? (
                   <button onClick={startRecording} className="cp-tool-btn rec-dot" title="Start recording">
-                    <span style={{ fontSize: 18, lineHeight: 1 }}>⏺</span>
+                    <Mic size={18} />
                   </button>
                 ) : (
                   <button onClick={stopRecording} className="cp-tool-btn recording" title="Stop recording">
-                    <span style={{ fontSize: 18, lineHeight: 1 }}>⏹</span>
+                    <Square size={15} fill="currentColor" />
                   </button>
                 )}
 
@@ -1418,7 +591,7 @@ skipToxicityRef.current = false;
     ) : loading ? (
       <><span className="cp-publish-dot" /> Publishing…</>
     ) : (
-      <>Publish Post</>
+      <>Publish</>
     )}
   </button>
 )}
@@ -1494,7 +667,7 @@ skipToxicityRef.current = false;
 
             {/* Score bar */}
             <div className="cp-tox-bar-row">
-              <span style={{ fontSize: 10.5, fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap" }}>
+              <span style={{ fontSize: 10.5, fontWeight: 600, color: "var(--pro-muted)", textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap" }}>
                 Tone
               </span>
               <div className="cp-tox-bar-track">
@@ -1540,7 +713,7 @@ skipToxicityRef.current = false;
             {/* All flagged chips */}
             {allChips.length > 0 && (
               <div className="cp-tox-all-chips">
-                <span style={{ fontSize: 10.5, color: "var(--text-muted)", fontWeight: 600 }}>
+                <span style={{ fontSize: 10.5, color: "var(--pro-muted)", fontWeight: 600 }}>
                   Flagged:
                 </span>
                 {allChips.map((w, i) => (
@@ -1556,7 +729,7 @@ skipToxicityRef.current = false;
             <div className="cp-tox-footer">
               <p className="cp-tox-hint-text">
                 Edit above, then tap{" "}
-                <strong style={{ color: "var(--primary-color)" }}>Publish</strong> again.
+                <strong style={{ color: "var(--pro-accent-text)" }}>Publish</strong> again.
               </p>
               <button
                 className="cp-tox-post-anyway"

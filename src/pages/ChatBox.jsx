@@ -18,6 +18,7 @@ import { CallContext, CALL_TYPES } from "../context/CallContext";
 import useCall from "../hooks/useCall";
 import { Phone, Video, ImageUpIcon, Mic, SendHorizonal, ImageIcon, FileIcon, VideoIcon } from "lucide-react";
 import { useNavigate, useParams } from 'react-router-dom';
+import { usePageActive } from '../context/PageActivity';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/useSocket';
 import axiosBase from "../utils/axiosBase";
@@ -359,8 +360,11 @@ useEffect(() => {
 
 
 
+  // While the Messages page is hidden in the background this chat isn't
+  // "open": its messages count as unread and notify as usual.
+  const pageActive = usePageActive();
   useEffect(() => {
-    if (!chatId) return;
+    if (!chatId || !pageActive) return;
     setActiveChatId(chatId);
     clearUnreadForChat(chatId);
     // Opening the chat clears its pending lock-screen notifications.
@@ -368,7 +372,7 @@ useEffect(() => {
     return () => {
       setActiveChatId(null);
     };
-  }, [chatId, setActiveChatId, clearUnreadForChat]);
+  }, [chatId, pageActive, setActiveChatId, clearUnreadForChat]);
 
   // ===================== NEAR BOTTOM SCROLL DETECTION =====================
   // Ref to track if user is near bottom (used for scroll button visibility)
