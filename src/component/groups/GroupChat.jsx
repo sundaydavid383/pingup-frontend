@@ -11,6 +11,7 @@ import GroupAvatar from "./GroupAvatar";
 import GroupInfoPanel from "./GroupInfoPanel";
 import "../../styles/groups.css";
 import { usePageActive } from "../../context/PageActivity";
+import { safeUrl } from "../../utils/safeUrl";
 
 const dayLabel = (d) => {
   const m = moment(d);
@@ -310,7 +311,7 @@ export default function GroupChat({ groupId, compact = false, onBack }) {
                 {!mine && (
                   <div className="gc-msg-avatar">
                     {r.startsRun && (
-                      <ProfileAvatar user={{ name: m.sender?.name || "User", profilePicUrl: m.sender?.profilePicUrl, profilePicBackground: m.sender?.profilePicBackground }} size={30} />
+                      <ProfileAvatar user={{ _id: m.sender?._id, name: m.sender?.name || "User", profilePicUrl: m.sender?.profilePicUrl, profilePicBackground: m.sender?.profilePicBackground }} size={30} />
                     )}
                   </div>
                 )}
@@ -322,7 +323,7 @@ export default function GroupChat({ groupId, compact = false, onBack }) {
                     ) : (
                       <>
                         {m.type === "image" && m.mediaUrl && (
-                          <a href={m.mediaUrl} target="_blank" rel="noopener noreferrer"><img src={m.mediaUrl} alt="Shared photo" loading="lazy" /></a>
+                          <a href={safeUrl(m.mediaUrl) || m.mediaUrl} target="_blank" rel="noopener noreferrer"><img src={m.mediaUrl} alt="Shared photo" loading="lazy" /></a>
                         )}
                         {m.type === "video" && m.mediaUrl && <video src={m.mediaUrl} controls preload="metadata" />}
                         {m.type === "audio" && m.mediaUrl && <audio src={m.mediaUrl} controls preload="metadata" />}

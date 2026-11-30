@@ -51,6 +51,12 @@
 .bc-icon svg { width: 20px; height: 20px; stroke-width: 2; }
 .bc-icon:hover:not(:disabled) { background: var(--br-sunk); border-color: var(--br-border-strong); }
 .bc-icon:disabled { opacity: 0.35; cursor: default; }
+.bc-icon:focus-visible,
+.bc-ref:focus-visible,
+.bc-chip:focus-visible {
+  outline: 2px solid var(--br-accent);
+  outline-offset: 2px;
+}
 
 /* Navigation group */
 .bc-nav {
@@ -102,8 +108,8 @@
   flex-shrink: 0;
   border: none;
   border-radius: 50%;
-  background: var(--br-ink);
-  color: var(--br-bg);
+  background: var(--br-accent);
+  color: var(--br-accent-text);
   cursor: pointer;
   transition: opacity 0.15s, transform 0.15s;
 }
@@ -152,7 +158,7 @@
 .bc input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 4px;
-  background: linear-gradient(to right, var(--br-ink) var(--fill, 0%), var(--br-border-strong) var(--fill, 0%));
+  background: linear-gradient(to right, var(--br-accent) var(--fill, 0%), var(--br-border-strong) var(--fill, 0%));
 }
 
 .bc input[type="range"]::-moz-range-track {
@@ -164,7 +170,7 @@
 .bc input[type="range"]::-moz-range-progress {
   height: 4px;
   border-radius: 4px;
-  background: var(--br-ink);
+  background: var(--br-accent);
 }
 
 .bc input[type="range"]::-webkit-slider-thumb {
@@ -174,7 +180,7 @@
   margin-top: -6px;
   border-radius: 50%;
   background: var(--br-surface);
-  border: 2px solid var(--br-ink);
+  border: 2px solid var(--br-accent);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: transform 0.12s;
 }
@@ -184,7 +190,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--br-surface);
-  border: 2px solid var(--br-ink);
+  border: 2px solid var(--br-accent);
 }
 
 .bc input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.12); }
@@ -279,7 +285,7 @@
 }
 
 .bc-speed:hover { background: var(--br-sunk); border-color: var(--br-border-strong); }
-.bc-speed.is-current { background: var(--br-ink); color: var(--br-bg); border-color: var(--br-ink); }
+.bc-speed.is-current { background: var(--br-accent); color: var(--br-accent-text); border-color: var(--br-accent); }
 
 .bc-volume { display: flex; align-items: center; gap: 12px; }
 .bc-volume span {

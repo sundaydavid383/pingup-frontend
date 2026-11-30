@@ -11,6 +11,7 @@ const CATEGORIES = [
   { key: "calls", label: "Calls", desc: "Incoming and missed calls ring on this device" },
   { key: "comments", label: "Comments & mentions", desc: "Replies to your posts" },
   { key: "follows", label: "Followers & connections", desc: "New followers and connection requests" },
+  { key: "profile", label: "Profile views", desc: "When someone new visits your profile" },
 ];
 
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -87,6 +88,7 @@ export default function NotificationSettings() {
     calls: ns.calls !== false,
     comments: ns.comments !== false,
     follows: ns.follows !== false,
+    profile: ns.profile !== false,
   }));
 
   // Keep the device copy of "In-app sounds" in step with the account.

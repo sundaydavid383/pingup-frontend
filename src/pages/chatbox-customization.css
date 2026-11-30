@@ -7,56 +7,57 @@
    for different themes, dark modes, and specific brand colors.
 */
 
-/* DEFAULT LIGHT THEME (already in chatbox.css) */
-:root {
-  --input-bg-color: #ffffff;
-  --input-text-color: #000000;
-  --input-placeholder: #999999;
-  --input-bg-focus: #ffffff;
-  --primary: #1e40af; /* Indigo-800 */
-  --primary-hover: #122872;
-  --btn-hover: #1f2f64;
-  --secondary: #ffffff;
-  --opaque-primary: rgba(0, 153, 255, 0.15);
+/*
+   The composer's own tokens. Everything here keys off `html[data-mode]`,
+   which ThemeContext sets from the *chosen* theme — not off
+   `prefers-color-scheme`, which is the device setting.
+
+   That distinction matters: this file used to override --primary,
+   --input-accent, --secondary and the input colours from the device's dark
+   preference, so a phone in dark mode forced a dark composer onto someone
+   who had picked the Light or Candy theme, and overwrote the theme's accent
+   with its own. (It also contained `--primary: var(--primary)`, which is a
+   circular reference that resolves to nothing.) Picking "Match device" in
+   Appearance already makes data-mode follow the system, so following the
+   theme covers both cases and never contradicts it.
+
+   Only surface colours live here now. The accent is the theme's business.
+*/
+html[data-mode="light"] {
+  --input-bg-color: var(--pro-surface, #ffffff);
+  --input-text-color: var(--pro-text, #0f172a);
+  --input-placeholder: var(--pro-faint, #94a3b8);
+  --input-bg-focus: var(--pro-surface, #ffffff);
+  --opaque-primary: rgba(var(--primary-rgb, 47, 91, 216), 0.15);
   --deeper-opaque-secondary: rgba(255, 255, 255, 0.8);
 }
 
-/* ===== DARK MODE THEME ===== */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --primary: var(--primary);
-    --primary-hover: var(--primary);
-    --input-bg-color: #2c2c2c;
-    --input-text-color: #ffffff;
-    --input-placeholder: #666666;
-    --input-bg-focus: #333333;
-    --input-accent: var(--primary);
-    --btn-hover: var(--primary);
-    --secondary: #e0e0e0;
-    --opaque-primary: rgba(129, 140, 248, 0.2);
-    --deeper-opaque-secondary: rgba(44, 44, 44, 0.8);
-  }
+html[data-mode="dark"] {
+  --input-bg-color: var(--pro-surface-2, #0f172a);
+  --input-text-color: var(--pro-text, #e5e7eb);
+  --input-placeholder: var(--pro-faint, #64748b);
+  --input-bg-focus: var(--pro-hover, #1a2234);
+  --opaque-primary: rgba(var(--primary-rgb, 74, 115, 232), 0.22);
+  --deeper-opaque-secondary: rgba(15, 23, 42, 0.85);
+}
 
-  /* Adjust dropdown for dark mode */
-  .media-dropdown {
-    background: rgba(44, 44, 44, 0.95) !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
-  }
+html[data-mode="dark"] .media-dropdown {
+  background: var(--pro-surface) !important;
+  border-color: var(--pro-border) !important;
+}
 
-  .media-dropdown label {
-    color: #e0e0e0;
-  }
+html[data-mode="dark"] .media-dropdown label {
+  color: var(--pro-text-2);
+}
 
-  .media-dropdown label:hover {
-    background: rgba(var(--primary-rgb), 0.15);
-  }
+html[data-mode="dark"] .media-dropdown label:hover {
+  background: rgba(var(--primary-rgb), 0.15);
+}
 
-  /* Reply bar adjustments */
-  .reply-bar {
-    background: linear-gradient(135deg, 
-      rgba(var(--primary-rgb), 0.15) 0%, 
-      rgba(var(--primary-rgb), 0.08) 100%);
-  }
+html[data-mode="dark"] .reply-bar {
+  background: linear-gradient(135deg,
+    rgba(var(--primary-rgb), 0.18) 0%,
+    rgba(var(--primary-rgb), 0.09) 100%);
 }
 
 /* ===== BRAND CUSTOMIZATION - TEAL ===== */

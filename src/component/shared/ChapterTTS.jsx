@@ -39,7 +39,7 @@ const chunkText = (text, size = 160) => {
 };
 
 const ChapterTTS = forwardRef(
-  ({ text, speed = 0.7, progress, setProgress, moodVolume = 0.9, verseOffsetsRef, onStateChange }, ref) => {
+  ({ text, speed = 0.7, progress, setProgress, moodVolume = 0.9, verseOffsetsRef, onStateChange, onPlaybackStart }, ref) => {
     const [isSpeaking, setIsSpeaking] = useState(false);
     const [isLoadingTTS, setIsLoadingTTS] = useState(false);
     const [alert, setAlert] = useState(null);
@@ -182,6 +182,7 @@ const ChapterTTS = forwardRef(
       const startIndex = Math.floor((progress / 100) * chunks.length);
       chunkIndexRef.current = startIndex;
 
+      onPlaybackStart?.();
       playChunk(startIndex);
     };
 
@@ -213,6 +214,7 @@ const ChapterTTS = forwardRef(
         window.speechSynthesis.cancel();
         shouldSpeakRef.current = true;
         chunkIndexRef.current = index;
+        onPlaybackStart?.();
         playChunk(index);
       },
       toggle() {
@@ -230,6 +232,7 @@ const ChapterTTS = forwardRef(
         shouldSpeakRef.current = true;
         chunkIndexRef.current = index;
         setIsLoadingTTS(true);
+        onPlaybackStart?.();
         playChunk(index);
       },
       pauseForSpeedChange(newSpeed) {

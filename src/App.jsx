@@ -5,12 +5,18 @@ import { Helmet, HelmetProvider } from "react-helmet-async";
 import { APP_NAME } from './constants/appConfig';
 import { log, logger } from './utils/logger';
 import AuthContainer from './pages/AuthContainer';
+/**
+ * Each screen loads on its own. These used to be eager imports, which meant
+ * the 1.4 MB entry bundle carried the chat, the feed, the profile and the
+ * landing page before anyone had chosen a destination. Feed is the usual
+ * landing spot for a signed-in user, so it keeps a plain static import.
+ */
 import Feed from './pages/Feed';
-import Messages from './pages/Messages';
-import ChatBox from './pages/ChatBox';
-import Connections from './pages/Connections';
-import Discover from './pages/Discover';
-import Profile from './pages/Profile';
+const Messages = lazy(() => import('./pages/Messages'));
+const ChatBox = lazy(() => import('./pages/ChatBox'));
+const Connections = lazy(() => import('./pages/Connections'));
+const Discover = lazy(() => import('./pages/Discover'));
+const Profile = lazy(() => import('./pages/Profile'));
 const CreatePost = lazy(() => import('./pages/CreatePost'));
 import { useAuth } from "./context/AuthContext";
 import Layout from './pages/Layout';
@@ -20,7 +26,7 @@ import Loading from './component/shared/Loading'
 import Notification from "./pages/Notification"
 const Portfolio = lazy(() => import('./pages/Portfolio'));
 import NotFound from './pages/NotFound';
-import SinglePostPage from "./pages/SinglePostPage";
+const SinglePostPage = lazy(() => import("./pages/SinglePostPage"));
 import { GroupsProvider } from "./context/GroupsContext";
 import { MeetProvider } from "./context/MeetContext";
 import { LiveProvider } from "./context/LiveContext";
@@ -28,6 +34,8 @@ import MeetingRoom from "./component/meet/MeetingRoom";
 import LiveOverlay from "./component/live/LiveOverlay";
 const GroupPage = lazy(() => import('./pages/GroupPage'));
 const GroupJoin = lazy(() => import('./pages/GroupJoin'));
+const Meetings = lazy(() => import('./pages/Meetings'));
+const MeetJoin = lazy(() => import('./pages/MeetJoin'));
 const ScriptureAssistant = lazy(() => import('./pages/spiritual_life_tracker/ScriptureAssistant'));
 const BibleReader = lazy(() => import('./pages/spiritual_life_tracker/BibleReader'));
 import AppInstallPrompt from './pages/AppInstallPrompt';
@@ -41,7 +49,7 @@ import GlobalAudioModal from './component/shared/GlobalAudioModal';
 import GlobalVideoModal from './component/shared/GlobalVideoModal';
 const Settings = lazy(() => import('./pages/settings/Settings'));
 const Spinning3DSphere = lazy(() => import('./component/Spinning3DSphere'));
-import LandingPage from './pages/LandingPage';
+const LandingPage = lazy(() => import('./pages/LandingPage'));
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 import { syncSubscription } from './utils/push';
@@ -51,6 +59,10 @@ import SidebarTooltipPortal from './component/shared/SidebarTooltipPortal';
 import { MoodProvider } from './store/MoodStore';
 import { ScriptureProvider } from './context/ScriptureContext';
 import GlobalScriptureModal from './component/shared/GlobalScriptureModal';
+import GlobalBibleBar from './component/shared/GlobalBibleBar';
+import InAppAlerts from './component/shared/InAppAlerts';
+import LocationConsentBar from './component/shared/LocationConsentBar';
+import LiveSessionSwitch from './component/shared/LiveSessionSwitch';
 import { useNotificationStatusModal } from "./hooks/useNotificationStatusModal";
 import NotificationStatusModal from './component/shared/NotificationStatusModal';
 // Admin Dashboard Imports
@@ -101,6 +113,19 @@ useEffect(() => {
           break;
         case 'PUSH_RECEIVED':
           window.dispatchEvent(new CustomEvent('pushReceived', { detail: event.data.payload }));
+          break;
+        case 'CALL_FROM_NOTIFICATION':
+          // Answered (or opened) from the device notification while this
+          // window was already running. The call is re-delivered over the
+          // socket; useCallManager auto-accepts when this flag is set.
+          if (event.data.accept && event.data.callId) {
+            sessionStorage.setItem('autoAcceptCall', event.data.callId);
+            // If it's already ringing in this window, answer it now — the
+            // socket won't re-deliver a call we already know about.
+            window.dispatchEvent(new CustomEvent('answerCallFromNotification', {
+              detail: { callId: event.data.callId },
+            }));
+          }
           break;
         case 'SCROLL_TO_MESSAGE':
           sessionStorage.setItem('scrollToMessage', event.data.messageId);
@@ -218,7 +243,25 @@ useEffect(() => {
           <Toaster />
 
           <AppInstallPrompt />
+
+          {/* Messages and activity that land while the app is open: the
+              service worker stays quiet for a visible tab, so these are the
+              alerts you actually see. They follow the same settings as push. */}
+          <InAppAlerts enabled={Boolean(user)} />
+
+          {/* We ask for location ourselves, in plain words, before the
+              browser's own panel ever appears — see LocationConsentBar. */}
+          <LocationConsentBar enabled={Boolean(user)} />
+
+          {/* One live session per person, however many tabs are open: offers
+              to move a call or broadcast here instead of starting a second. */}
+          {user && <LiveSessionSwitch />}
+
+          {/* Media that outlives its post: a feed video or voice note that
+              scrolls out of view keeps playing in these floating cards. */}
           <GlobalAudioModal />
+          <GlobalVideoModal />
+
           {oauthLoading && <Loading text={oauthText} />}
 
           {/* Global PiP Modal - renders outside of RightSidebar */}
@@ -230,6 +273,7 @@ useEffect(() => {
 
           {/* Global Scripture Modal */}
           <GlobalScriptureModal />
+          <GlobalBibleBar enabled={Boolean(user)} />
 
           <SidebarTooltipPortal />
 
@@ -300,6 +344,8 @@ useEffect(() => {
             {user && <Route path="chatbox/:userId" element={<ChatBox />} />}
             {user && <Route path="groups/join/:code" element={<GroupJoin />} />}
             {user && <Route path="groups/:groupId" element={<GroupPage />} />}
+            {user && <Route path="meetings" element={<Meetings />} />}
+            {user && <Route path="meet/:code" element={<MeetJoin />} />}
             {user && <Route path="connections" element={<Connections />} />}
             {user && <Route path="discover" element={<Discover />} />}
             {user && <Route path="profile" element={<Profile />} />}

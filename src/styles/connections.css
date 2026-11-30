@@ -81,7 +81,10 @@
 .conn-skel { border-radius: var(--pro-radius); background: linear-gradient(90deg, var(--pro-surface-2) 0%, var(--pro-hover) 50%, var(--pro-surface-2) 100%); background-size: 200% 100%; animation: conn-shimmer 1.4s ease-in-out infinite; }
 @keyframes conn-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
-@media (max-width: 760px) {
+/* 2×2 tiles whenever the column itself is narrow (tablet, or laptop with the
+   right panel) — keyed to the column, not the screen, so labels never clip. */
+.conn-wrap { container-type: inline-size; }
+@container (max-width: 640px) {
   .conn-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) {

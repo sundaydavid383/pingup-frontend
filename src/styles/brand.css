@@ -243,3 +243,13 @@ html[data-mode="light"] .sc-light {
 }
 html[data-mode="light"] .sc-card { box-shadow: var(--pro-shadow); }
 html[data-mode="light"] .sc-overlay { background: rgba(15, 23, 42, .45); }
+
+/* ProfileAvatar: neutral shimmer while we're still finding the photo
+   (initials only appear once we're sure there isn't one). */
+.pa-loading::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: linear-gradient(100deg, transparent 20%, rgba(255,255,255,.35) 50%, transparent 80%);
+  background-size: 200% 100%; animation: pa-shimmer 1.3s ease-in-out infinite;
+}
+@keyframes pa-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .pa-loading::after { animation: none; } }

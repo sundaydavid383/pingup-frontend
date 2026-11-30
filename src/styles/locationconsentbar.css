@@ -1,0 +1,256 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Location consent bar.
+
+   Sits low on the screen, clear of the bottom nav on phones, and takes
+   its colours from the active theme (--pro-* follow html[data-mode], so
+   this can't go light while the rest of the app is dark).
+   ═══════════════════════════════════════════════════════════════════ */
+
+.lcb {
+  --lcb-accent: var(--pro-accent, var(--primary, #2f5bd8));
+
+  position: fixed;
+  z-index: 9400; /* under a call (stage) and the SW prompts, over the page */
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 24px));
+
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 12px;
+
+  padding: 14px 40px 14px 14px;
+  border-radius: 16px;
+  background: var(--pro-surface, #fff);
+  border: 1px solid var(--pro-border, #e5e7eb);
+  box-shadow: var(--pro-shadow-lg, 0 10px 30px -12px rgba(15, 23, 42, 0.18)),
+    0 0 0 1px color-mix(in srgb, var(--lcb-accent) 8%, transparent);
+  color: var(--pro-text, #0f172a);
+  font-family: var(--pro-font, Inter, sans-serif);
+
+  animation: lcb-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lcb.is-leaving {
+  animation: lcb-out 0.2s ease forwards;
+}
+
+@keyframes lcb-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.98); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+@keyframes lcb-out {
+  to { opacity: 0; transform: translateX(-50%) translateY(10px); }
+}
+
+/* A granted state reads as a confirmation, not another request. */
+.lcb--done {
+  border-color: color-mix(in srgb, var(--pro-success, #15803d) 38%, transparent);
+}
+.lcb--blocked {
+  border-color: color-mix(in srgb, var(--pro-gold, #a87a1f) 45%, transparent);
+}
+
+/* ── Icon ─────────────────────────────────────────────────────────── */
+.lcb-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 11px;
+  color: var(--lcb-accent);
+  background: color-mix(in srgb, var(--lcb-accent) 12%, transparent);
+}
+.lcb--done .lcb-icon {
+  color: var(--pro-success, #15803d);
+  background: color-mix(in srgb, var(--pro-success, #15803d) 14%, transparent);
+}
+.lcb--blocked .lcb-icon {
+  color: var(--pro-gold, #a87a1f);
+  background: color-mix(in srgb, var(--pro-gold, #a87a1f) 14%, transparent);
+}
+
+/* ── Copy ─────────────────────────────────────────────────────────── */
+.lcb-body { min-width: 0; }
+
+.lcb-title {
+  margin: 1px 0 3px;
+  font: 700 14px/1.3 var(--pro-font, Inter, sans-serif);
+  color: var(--pro-text, #0f172a);
+}
+
+.lcb-text {
+  margin: 0;
+  font: 400 12.5px/1.55 var(--pro-font, Inter, sans-serif);
+  color: var(--pro-text-2, #334155);
+}
+.lcb-text strong { font-weight: 700; color: var(--pro-text, #0f172a); }
+
+/* ── "What it's used for" ─────────────────────────────────────────── */
+.lcb-disclose {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 7px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font: 600 11.5px/1 var(--pro-font, Inter, sans-serif);
+  color: var(--pro-accent-text, var(--lcb-accent));
+}
+.lcb-disclose svg { transition: transform 0.18s ease; }
+.lcb-disclose.is-open svg { transform: rotate(180deg); }
+.lcb-disclose:focus-visible { outline: 2px solid var(--lcb-accent); outline-offset: 3px; border-radius: 4px; }
+
+.lcb-uses {
+  margin: 8px 0 0;
+  padding: 0 0 0 16px;
+  display: grid;
+  gap: 4px;
+  font: 400 12px/1.5 var(--pro-font, Inter, sans-serif);
+  color: var(--pro-muted, #64748b);
+  animation: lcb-reveal 0.2s ease;
+}
+.lcb-uses li::marker { color: var(--lcb-accent); }
+
+@keyframes lcb-reveal {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Unblock steps ────────────────────────────────────────────────── */
+.lcb-steps {
+  margin: 9px 0 0;
+  padding: 0 0 0 18px;
+  display: grid;
+  gap: 5px;
+  font: 400 12px/1.5 var(--pro-font, Inter, sans-serif);
+  color: var(--pro-text-2, #334155);
+}
+.lcb-steps li::marker {
+  font-weight: 700;
+  color: var(--pro-gold, #a87a1f);
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────── */
+.lcb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.lcb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font: 600 12.5px/1 var(--pro-font, Inter, sans-serif);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+.lcb-btn:active { transform: scale(0.97); }
+.lcb-btn:focus-visible { outline: 2px solid var(--lcb-accent); outline-offset: 2px; }
+
+.lcb-btn.is-primary {
+  background: var(--lcb-accent);
+  color: #fff;
+  box-shadow: 0 2px 10px -3px color-mix(in srgb, var(--lcb-accent) 65%, transparent);
+}
+.lcb-btn.is-primary:hover {
+  background: var(--pro-accent-hover, var(--lcb-accent));
+}
+
+.lcb-btn.is-ghost {
+  background: transparent;
+  border-color: var(--pro-border, #e5e7eb);
+  color: var(--pro-text-2, #334155);
+}
+.lcb-btn.is-ghost:hover { background: var(--pro-hover, #f1f5f9); }
+
+.lcb-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--pro-faint, #94a3b8);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.lcb-close:hover { background: var(--pro-hover, #f1f5f9); color: var(--pro-text, #0f172a); }
+.lcb-close:focus-visible { outline: 2px solid var(--lcb-accent); outline-offset: 2px; }
+
+/* ── Waiting on the browser's own panel ───────────────────────────── */
+.lcb-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--lcb-accent) 25%, transparent);
+  border-top-color: var(--lcb-accent);
+  animation: lcb-spin 0.7s linear infinite;
+}
+@keyframes lcb-spin { to { transform: rotate(360deg); } }
+
+/* ── Responsive ───────────────────────────────────────────────────────
+   Below the tablet break the buttons can't share a row with the copy, so
+   the whole thing becomes a stack and the actions go full width — a
+   40px-wide "Allow" is not a target anyone can hit.
+   Keep 639px in step with MOBILE_MAX in src/constants/breakpoints.js. */
+@media (max-width: 719px) {
+  .lcb {
+    grid-template-columns: auto 1fr;
+    padding: 13px 38px 13px 13px;
+    gap: 10px;
+    border-radius: 15px;
+  }
+  .lcb-actions {
+    grid-column: 1 / -1;
+    padding-top: 2px;
+  }
+  .lcb-btn { flex: 1; height: 38px; }
+  .lcb-spinner { margin: 0 auto; }
+}
+
+@media (max-width: 639px) {
+  .lcb {
+    /* Clear the bottom navbar (64px) and the home bar under it. */
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 20px);
+  }
+}
+
+@media (max-width: 400px) {
+  .lcb { padding: 12px 34px 12px 12px; gap: 9px; }
+  .lcb-icon { width: 32px; height: 32px; border-radius: 10px; }
+  .lcb-title { font-size: 13.5px; }
+  .lcb-text, .lcb-steps, .lcb-uses { font-size: 11.75px; }
+  .lcb-btn { padding: 0 10px; font-size: 12px; }
+}
+
+/* A short landscape phone has no room for the optional detail. */
+@media (max-height: 460px) and (orientation: landscape) {
+  .lcb { bottom: 10px; padding-top: 10px; padding-bottom: 10px; }
+  .lcb-uses, .lcb-steps { max-height: 84px; overflow-y: auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lcb, .lcb.is-leaving, .lcb-uses { animation: none; }
+  .lcb-btn, .lcb-disclose svg, .lcb-close { transition: none; }
+  .lcb-spinner { animation-duration: 1.4s; }
+}

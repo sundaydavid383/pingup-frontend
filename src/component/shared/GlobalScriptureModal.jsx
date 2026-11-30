@@ -1,168 +1,162 @@
-// GlobalScriptureModal.jsx - Draggable Bottom Sheet Modal for Scripture
-import React, { useEffect, useRef, useCallback } from "react";
+import React, { useEffect, useRef } from "react";
 import { useSwipeable } from "react-swipeable";
 import { useScripture } from "../../context/ScriptureContext";
-import { X, Maximize2, Minimize2 } from "lucide-react";
+import { useExclusiveOverlay } from "../../context/OverlayContext";
+import { BookOpen, Maximize2, X } from "lucide-react";
+import "./globalscripturemodal.css";
 
-// Only mount the sheet while open, so its hooks always run in the same order
-// (the old early return before hooks crashed React when the modal opened).
 export default function GlobalScriptureModal() {
-  const { scriptureState } = useScripture();
-  return scriptureState.isModalOpen ? <ScriptureSheet /> : null;
+  const { scriptureState, isGuidanceModalOpen, closeScripture } = useScripture();
+  // A dialog: opening the page guide, voice search or the support drawer
+  // closes this sheet rather than layering on top of it.
+  const visible = useExclusiveOverlay(
+    "scripture-sheet",
+    Boolean(scriptureState.isModalOpen && !isGuidanceModalOpen),
+    closeScripture,
+    "dialog"
+  );
+  return visible ? <ScriptureSheet /> : null;
 }
 
 function ScriptureSheet() {
-  const { 
-    scriptureState, 
-    closeScripture, 
+  const {
+    scriptureState,
+    closeScripture,
     toggleFullPage,
-    navigateToVerse 
   } = useScripture();
-  
   const modalRef = useRef(null);
   const contentRef = useRef(null);
 
-  // Swipe handlers for dismiss
   const handlers = useSwipeable({
     onSwipedDown: ({ velocity }) => {
-      // Dismiss if swipe down with sufficient velocity
-      if (velocity > 0.5) {
-        closeScripture();
-      }
+      if (velocity > 0.5) closeScripture();
     },
-    onSwipedUp: () => {
-      // Swipe up to open full page
-      toggleFullPage();
-    },
+    onSwipedUp: () => toggleFullPage(),
     trackMouse: false,
     trackTouch: true,
     delta: 50,
   });
 
-  // Handle escape key
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
+    const previousFocus = document.activeElement;
+    modalRef.current?.querySelector("button")?.focus({ preventScroll: true });
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
         closeScripture();
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const buttons = modalRef.current?.querySelectorAll("button:not(:disabled)");
+      if (!buttons?.length) return;
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
-    
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus?.({ preventScroll: true });
+    };
   }, [closeScripture]);
 
-  // Prevent body scroll when modal is open
   useEffect(() => {
     const originalStyle = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = originalStyle;
     };
   }, []);
 
   return (
-    <div 
-      className="fixed inset-0 z-[100] flex items-end justify-center"
-      style={{
-        background: 'rgba(0, 0, 0, 0.5)',
-        backdropFilter: 'blur(4px)',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeScripture();
+    <div
+      className="scripture-modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) closeScripture();
       }}
     >
-      {/* Modal Container with Swipe */}
-      <div
+      <section
         ref={modalRef}
         {...handlers}
-        className="w-full max-w-2xl bg-[var(--secondary)] rounded-t-3xl shadow-2xl overflow-hidden"
-        style={{
-          maxHeight: '85vh',
-          animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
+        className="scripture-modal-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="scripture-modal-title"
       >
-        {/* Drag Handle */}
-        <div 
-          className="flex items-center justify-between px-4 py-3 border-b border-[var(--input-border)]"
-          style={{ cursor: 'grab' }}
-        >
-          {/* Drag indicator */}
-          <div className="mx-auto w-12 h-1.5 bg-[var(--text-muted)] rounded-full" />
-          
-          {/* Action buttons */}
-          <div className="flex items-center gap-2">
+        <div className="scripture-modal-grab-area" aria-hidden="true">
+          <span className="scripture-modal-grab" />
+        </div>
+
+        <header className="scripture-modal-header">
+          <div className="scripture-modal-heading">
+            <span className="scripture-modal-eyebrow">
+              <BookOpen size={14} />
+              Scripture
+            </span>
+            <h2 id="scripture-modal-title">
+              {scriptureState.reference || "Scripture"}
+            </h2>
+          </div>
+          <div className="scripture-modal-actions">
             <button
+              type="button"
+              className="scripture-modal-action scripture-modal-expand"
               onClick={toggleFullPage}
-              className="p-2 rounded-full hover:bg-[var(--hover-light)] transition-colors"
+              aria-label="Open scripture in full page"
               title="Open full page"
             >
-              <Maximize2 size={18} />
+              <Maximize2 size={17} />
+              <span>Open page</span>
             </button>
             <button
+              type="button"
+              className="scripture-modal-action scripture-modal-close"
               onClick={closeScripture}
-              className="p-2 rounded-full hover:bg-[var(--hover-light)] transition-colors"
+              aria-label="Close scripture"
               title="Close"
             >
               <X size={18} />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Swipe hint */}
-        <div className="text-center text-xs text-[var(--text-muted)] py-1">
-          Swipe down to close • Swipe up for full page
-        </div>
+        <p className="scripture-modal-hint">
+          Swipe down to close <span aria-hidden="true">·</span> swipe up to open the full reader
+        </p>
 
-        {/* Content */}
-        <div 
-          ref={contentRef}
-          className="overflow-y-auto"
-          style={{ maxHeight: 'calc(85vh - 80px)' }}
-        >
-          {/* Scripture content will be rendered here */}
+        <div ref={contentRef} className="scripture-modal-content">
           {scriptureState.reference ? (
-            <ScriptureContent 
-              reference={scriptureState.reference}
-              onVerseClick={navigateToVerse}
-              highlightedVerse={scriptureState.highlightedVerse}
-            />
+            <ScriptureContent reference={scriptureState.reference} />
           ) : (
-            <div className="p-8 text-center text-[var(--text-muted)]">
-              Select a verse to view
+            <div className="scripture-modal-empty">
+              <BookOpen size={22} />
+              <p>Select a verse to view</p>
             </div>
           )}
         </div>
-      </div>
-
-      {/* Animation keyframes */}
-      <style>{`
-        @keyframes slideUp {
-          from {
-            transform: translateY(100%);
-            opacity: 0;
-          }
-          to {
-            transform: translateY(0);
-            opacity: 1;
-          }
-        }
-      `}</style>
+      </section>
     </div>
   );
 }
 
-// ScriptureContent component - renders the actual scripture
-function ScriptureContent({ reference, onVerseClick, highlightedVerse }) {
-  // This would integrate with your existing verse rendering logic
+function ScriptureContent({ reference }) {
   return (
-    <div className="p-4">
-      <h2 className="text-xl font-bold text-[var(--text-main)] mb-4">
-        {reference}
-      </h2>
-      <p className="text-lg leading-relaxed text-[var(--text-main)]">
-        {/* Placeholder - integrate with your existing verse data */}
-        Loading verse content...
-      </p>
+    <div className="scripture-modal-passage">
+      <div className="scripture-modal-loading-mark" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
+      <p>{reference}</p>
+      <span>Loading verse content…</span>
     </div>
   );
 }

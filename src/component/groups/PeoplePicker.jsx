@@ -64,7 +64,7 @@ export default function PeoplePicker({ selected, onChange, exclude = [], autoFoc
         <div className="pp-chips">
           {selected.map((p) => (
             <span key={p._id} className="pp-chip">
-              <ProfileAvatar user={{ name: p.name, profilePicUrl: p.profilePicUrl, profilePicBackground: p.profilePicBackground }} size={20} />
+              <ProfileAvatar user={{ _id: p._id, name: p.name, profilePicUrl: p.profilePicUrl, profilePicBackground: p.profilePicBackground }} size={20} />
               {p.name}
               <button type="button" onClick={() => toggle(p)} aria-label={`Remove ${p.name}`}><X size={12} /></button>
             </span>
@@ -90,7 +90,7 @@ export default function PeoplePicker({ selected, onChange, exclude = [], autoFoc
           return (
             <li key={p._id}>
               <button type="button" role="option" aria-selected={on} className={`pp-row${on ? " is-on" : ""}`} onClick={() => toggle(p)}>
-                <ProfileAvatar user={{ name: p.name || p.username || "User", profilePicUrl: p.profilePicUrl, profilePicBackground: p.profilePicBackground }} size={36} />
+                <ProfileAvatar user={{ _id: p._id, name: p.name || p.username || "User", profilePicUrl: p.profilePicUrl, profilePicBackground: p.profilePicBackground }} size={36} />
                 <span className="pp-text">
                   <span className="pp-name">{p.name || p.username}</span>
                   {p.username && <span className="pp-handle">@{p.username}</span>}

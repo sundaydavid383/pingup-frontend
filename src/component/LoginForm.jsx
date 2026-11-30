@@ -4,7 +4,9 @@ import { useAuth } from "../context/AuthContext";
 import location from "../utils/location";
 import { Eye, EyeOff } from 'lucide-react';
 
-const LoginForm = ({ onSwitchToSignUp, showAlert }) => {
+// embedded: the /auth page already provides the card and heading, so the
+// form renders without its own box and "Log In" title there.
+const LoginForm = ({ onSwitchToSignUp, showAlert, embedded = false }) => {
   const { login } = useAuth();
   const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState({ email: "", password: "" });
@@ -31,7 +33,9 @@ const LoginForm = ({ onSwitchToSignUp, showAlert }) => {
     }
     setLoading(true);
     try {
-      const locationData = await location();
+      // Whatever we already know, never a prompt: nobody is signed in yet, so
+      // the consent bar can't be shown to explain it. It asks once you're in.
+      const locationData = await location({ ask: false });
       const body = { ...locationData, ...formData };
       const res = await fetch(`${import.meta.env.VITE_SERVER}api/auth/login`, {
         method: "POST",
@@ -53,19 +57,23 @@ const LoginForm = ({ onSwitchToSignUp, showAlert }) => {
   };
 
   return (
-    <div className="relative w-full max-w-md mx-auto mt-8">
-      <div
-        className="absolute inset-0 backdrop-blur-2xl rounded-3xl shadow-2xl"
-        style={{ backgroundColor: "var(--form-bg)" }}
-      />
+    <div className={embedded ? "relative w-full" : "relative w-full max-w-md mx-auto mt-8"}>
+      {!embedded && (
+        <div
+          className="absolute inset-0 backdrop-blur-2xl rounded-3xl shadow-2xl"
+          style={{ backgroundColor: "var(--form-bg)" }}
+        />
+      )}
       {loading && <Loading />}
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 p-2 sm:p-4 text-[var(--text-main)] space-y-6"
+        className={`relative z-10 text-[var(--text-main)] space-y-5 ${embedded ? "" : "p-2 sm:p-4"}`}
       >
-        <h2 className="text-2xl font-bold text-center" style={{ color: "var(--color-text)" }}>
-          Log In
-        </h2>
+        {!embedded && (
+          <h2 className="text-2xl font-bold text-center" style={{ color: "var(--color-text)" }}>
+            Log In
+          </h2>
+        )}
 
         <input
           type="email"

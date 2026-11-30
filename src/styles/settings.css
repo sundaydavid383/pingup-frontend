@@ -60,7 +60,7 @@
 .st-status-err { color: var(--sc-danger); }
 .st-spin { animation: st-spin 1s linear infinite; }
 
-.st-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.st-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 14px; }
 .st-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .st-row-stack { flex-wrap: wrap; }
 
@@ -98,7 +98,7 @@
 .st-swatch:hover .st-swatch-preview { transform: translateY(-2px); }
 .st-swatch[aria-checked="true"] .st-swatch-preview { border: 2px solid var(--sc-ember); }
 .st-swatch:focus-visible .st-swatch-preview { outline: 2px solid var(--sc-ember); outline-offset: 2px; }
-.st-swatch-bubble { position: absolute; left: 12px; top: 14px; width: 46%; height: 13px; border-radius: 8px 8px 8px 2px; }
+.st-swatch-bubble { position: absolute; left: 12px; top: 14px; width: 46%; height: 13px; border-radius: 8px 8px 8px 2px; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 .st-swatch-bubble-2 { left: auto; right: 12px; top: 34px; width: 38%; border-radius: 8px 8px 2px 8px; }
 .st-swatch-check { position: absolute; right: 6px; bottom: 6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--sc-ember); color: var(--sc-on-accent); }
 .st-swatch-name { display: block; margin-top: 7px; font-size: 12.5px; }
@@ -119,7 +119,8 @@
 
 /* ── Tablet / phone ── */
 @media (max-width: 900px) {
-  .st { grid-template-columns: 1fr; }
+  .st { grid-template-columns: minmax(0, 1fr); }
+  .st-nav { min-width: 0; }
   .st-nav {
     position: sticky; top: 0; z-index: 5; height: auto; overflow: visible; padding: 14px 16px 10px;
     border-right: 0; border-bottom: 1px solid var(--sc-line); background: var(--sc-nav-solid);
@@ -136,7 +137,7 @@
   .st-section-title { font-size: 21px; }
 }
 @media (max-width: 560px) {
-  .st-grid-2 { grid-template-columns: 1fr; }
+  .st-grid-2 { grid-template-columns: minmax(0, 1fr); }
   .st-section-head { flex-direction: column; align-items: flex-start; }
   .st-row-stack { flex-direction: column; align-items: flex-start; }
   .st-row-stack .sc-segment { width: 100%; }

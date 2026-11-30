@@ -22,12 +22,14 @@ import {
 } from "lucide-react";
 import ProfileAvatar from "../shared/ProfileAvatar";
 import formatCount from "../../utils/formatCount";
+import { safeUrl } from "../../utils/safeUrl";
 
 /* ── helpers ─────────────────────────────────────────────── */
 
 export const personAvatar = (p, size = 40) => (
   <ProfileAvatar
     user={{
+      _id: p?._id,
       name: p?.name || p?.username || "U",
       profilePicUrl: p?.profilePicUrl,
       profilePicBackground: p?.profilePicBackground,
@@ -36,8 +38,10 @@ export const personAvatar = (p, size = 40) => (
   />
 );
 
-export const websiteHref = (url = "") =>
-  /^https?:\/\//i.test(url) ? url : `https://${url}`;
+export const websiteHref = (url = "") => {
+  const safe = safeUrl(url);
+  return safe || "";
+};
 
 export const websiteLabel = (url = "") =>
   url.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");

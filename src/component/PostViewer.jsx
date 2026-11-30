@@ -96,6 +96,7 @@ const PostViewer = ({ feed, currentIndex, onClose, onNavigate, currentUser }) =>
           <div className="flex items-center gap-3">
             <ProfileAvatar
               user={{
+                _id: post.user?._id,
                 name: post.user?.name || "User",
                 profilePicUrl: post.user?.profilePicUrl,
                 profilePicBackground: post.user?.profilePicBackground,

@@ -3,6 +3,8 @@ import axiosBase from "../utils/axiosBase";
 import { useMessageContext } from "./MessageContext"; // 🟩 import MessageContext hook
 import { useNotificationContext } from "./NotificationContext";
 import { detachDeviceOnLogout } from "../utils/push";
+import { prepareForAccount } from "../utils/accountSwitch";
+import { clearSeenGuideCache } from "../utils/pageGuideSeen";
 
 const AuthContext = createContext();
 export const useAuth = () => useContext(AuthContext);
@@ -27,25 +29,34 @@ export const AuthProvider = ({ children }) => {
   });
   const [modalOpen, setModalOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  // Survives the one-time reload after an account switch (see login()).
+  const [showPasswordModal, setShowPasswordModal] = useState(() => {
+    try {
+      const pending = sessionStorage.getItem("sc:needs-password-setup") === "1";
+      sessionStorage.removeItem("sc:needs-password-setup");
+      return pending;
+    } catch {
+      return false;
+    }
+  });
   const [showOnboarding, setShowOnboarding] = useState(false);
-  
+
 
  const { resetUnread, unreadMessages } = useMessageContext();
- const { 
-  addNotification, 
-  notifications, 
-  markAllRead, 
-  markAsRead, 
-  unreadCount, 
-  loadingNotifications, 
+ const {
+  addNotification,
+  notifications,
+  markAllRead,
+  markAsRead,
+  unreadCount,
+  loadingNotifications,
   setLoadingNotifications,
-  pollNotifications, 
+  pollNotifications,
 } = useNotificationContext();
 
 const fetchNotifications = pollNotifications;
 const messageUnreadCount = Object.values(unreadMessages).reduce(
-  (acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 
+  (acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0),
   0
 );
 const totalUnreadCount = unreadCount + messageUnreadCount;
@@ -81,13 +92,26 @@ const handleRead = async (notificationId) => {
     }
   }, [user, token]);
 
-  const login = (userData, token, options = {}) => {
+  const login = async (userData, token, options = {}) => {
+    // A different account was signed in on this browser before: clear all of
+    // its cached data first, then reload so no in-memory state carries over.
+    const switched = await prepareForAccount(userData?._id);
+    if (switched) {
+      localStorage.setItem("springsCircleUser", JSON.stringify(userData));
+      localStorage.setItem("token", token);
+      if (options.needsPasswordSetup === true || userData?.password === null) {
+        try { sessionStorage.setItem("sc:needs-password-setup", "1"); } catch { /* ignore */ }
+      }
+      window.location.replace("/");
+      return;
+    }
+
     console.log("🔐 [AuthContext] Login called with userData:", {
       id: userData?._id,
       name: userData?.name,
       onboardingCompleted: userData?.onboardingCompleted
     });
-    
+
     setUser(userData);
     setToken(token);
     localStorage.setItem("token", token);
@@ -101,7 +125,7 @@ const handleRead = async (notificationId) => {
     // This handles undefined, null, and false cases correctly
     const needsOnboarding = userData?.onboardingCompleted !== true;
     console.log("📋 [AuthContext] Onboarding check - needsOnboarding:", needsOnboarding, "value was:", userData?.onboardingCompleted);
-    
+
     if (needsOnboarding) {
       console.log("🎯 [AuthContext] Showing onboarding modal");
       setShowOnboarding(true);
@@ -125,6 +149,7 @@ const handleRead = async (notificationId) => {
     setShowOnboarding(false);
     //setUnreadCount(0);
     resetUnread(); // 🟩 clear unread messages on logout
+    clearSeenGuideCache(); // next account reads its own page-guide record
   };
 
   // Expired / revoked session (axios 401 or socket "accountSuspended"):

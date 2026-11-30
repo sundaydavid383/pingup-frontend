@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { X, Maximize2, Image as ImageIcon, Mic, Send } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { usePipModal } from "../context/PipModalContext";
+import { useExclusiveOverlay } from "../context/OverlayContext";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/useSocket";
 import ProfileAvatar from "./shared/ProfileAvatar";
@@ -69,8 +70,11 @@ const GlobalPipModal = () => {
         setExpandedChatMessages(new Set());
     }, [activeChatId]);
 
-    // Stable render condition - prevents flicker
-    const shouldRender = useMemo(() => pipOpen && !!activeChatId, [pipOpen, activeChatId]);
+    /* Stable render condition — prevents flicker. The floating chat shares
+       the corner with the mini video, the voice-note card and the Bible bar,
+       so it claims the same lane: the newest one is the one on screen. */
+    const wantsRender = useMemo(() => pipOpen && !!activeChatId, [pipOpen, activeChatId]);
+    const shouldRender = useExclusiveOverlay("chat-pip", wantsRender, closePipModal, "dock");
 
     // Position reset (only once when opening)
     useEffect(() => {

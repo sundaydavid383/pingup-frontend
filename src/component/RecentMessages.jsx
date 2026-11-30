@@ -54,26 +54,18 @@ const { conversations, unreadCountsMap, clearUnreadForChat } = useMessageSeen();
   // Initial Load
   useEffect(() => {
     const fetchData = async () => {
-      console.group("📦 [RecentMessages] Initial data fetch");
-      console.log("→ Starting initial load...");
       setLoading(true);
       try {
-        console.log("🌐 Fetching connections and last messages in parallel...");
         const [connRes, msgRes] = await Promise.all([
           axios.get("api/user/connections"),
           axios.get("api/messages/last")
         ]);
-        console.log("✅ Connections response:", { count: connRes.data.data?.connections?.length || connRes.data.data?.followers?.length });
-        console.log("✅ Last messages response:", { success: msgRes.data.success, count: Object.keys(msgRes.data.data || {}).length });
         setConnections(connRes.data.data?.connections || connRes.data.data?.followers || []);
         if (msgRes.data.success) setLastMessages(msgRes.data.data);
       } catch (err) {
         console.error("❌ Initial load error:", err);
-      }
-      finally {
+      } finally {
         setLoading(false);
-        console.log("✅ Initial load complete");
-        console.groupEnd();
       }
     };
     fetchData();
@@ -81,31 +73,29 @@ const { conversations, unreadCountsMap, clearUnreadForChat } = useMessageSeen();
 
   // Central Socket Listener (Updates both List and PiP)
   useEffect(() => {
-    if (!socket) {
-      console.warn("⚠️ [RecentMessages] Socket is null — skipping listener setup");
-      return;
-    }
-    console.log("🔌 [RecentMessages] Setting up newMessageNotification listener");
+    if (!socket) return undefined;
 
     const handleIncoming = (data) => {
-      console.group("📨 [RecentMessages] newMessageNotification received");
-      console.log("→ Incoming data:", data);
-      const { from_user_id, to_user_id, message } = data;
-      const otherId = from_user_id === user._id ? to_user_id : from_user_id;
-      console.log("  from:", from_user_id, "to:", to_user_id, "otherId:", otherId);
+      const { from_user_id, message } = data;
+      // The socket payload carries `message` (a full Message doc with
+      // `message_type`), not `to_user_id`. Derive the other participant
+      // robustly, including when I sent it from another tab/device.
+      const otherId =
+        String(from_user_id) === String(user._id)
+          ? message?.to_user_id
+          : from_user_id;
+      if (!otherId || !message) return;
 
-      // Update the recent list preview
+      // Update the recent list preview. Normalise `message_type` → `type` so
+      // the preview renderer (which reads `type`) works for live media too.
       setLastMessages(prev => ({
         ...prev,
-        [otherId]: { ...message, senderId: from_user_id }
+        [otherId]: { ...message, type: message.message_type || message.type || "text", senderId: from_user_id }
       }));
-      console.log("  ✓ Updated lastMessages for", otherId);
-      console.groupEnd();
     };
 
     socket.on("newMessageNotification", handleIncoming);
     return () => {
-      console.log("🔌 [RecentMessages] Cleaning up newMessageNotification listener");
       socket.off("newMessageNotification", handleIncoming);
     };
   }, [socket, user._id]);
@@ -148,11 +138,14 @@ const sortedConnections = React.useMemo(() => {
 
   return arr; // keep metadata attached for use in render
 }, [connections, lastMessages, conversations, unreadCountsMap]);
-const previewOf = (last) => {
+ const previewOf = (last) => {
     if (!last) return <span style={{ fontStyle: "italic" }}>Say hello</span>;
-    if (last.type === "image") return <><ImageIcon size={13} /><span>Photo</span></>;
-    if (last.type === "audio") return <><Mic size={13} /><span>Voice message</span></>;
-    if (last.type === "file") return <><FileText size={13} /><span>Document</span></>;
+    const type = last.message_type || last.type;
+    if (type === "image") return <><ImageIcon size={13} /><span>Photo</span></>;
+    if (type === "audio") return <><Mic size={13} /><span>Voice message</span></>;
+    if (type === "video") return <><FileText size={13} /><span>Video</span></>;
+    if (type === "file") return <><FileText size={13} /><span>Document</span></>;
+    if (type === "meeting") return <><FileText size={13} /><span>Meeting invite</span></>;
     return <span>{last.text}</span>;
   };
   const timeOf = (d) => {

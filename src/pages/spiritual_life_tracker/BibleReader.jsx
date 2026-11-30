@@ -1,7 +1,7 @@
 // BibleReader.jsx
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { usePageVisibility } from "../../context/PageActivity";
-import { useParams, useLocation } from "react-router-dom";
+import { usePageActive } from "../../context/PageActivity";
+import { useParams } from "react-router-dom";
 import bible from "../../data/en_kjv.json";
 import { flattenBible } from "../../utils/flattenBible";
 
@@ -17,6 +17,8 @@ import "../../styles/bible.css";
 import "../../styles/bible-controls.css";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
+import { useScripture } from "../../context/ScriptureContext";
+import { MOODS, useMoodStore } from "../../store/MoodStore";
 import {
   Sun, Moon, Search, BookOpen, ChevronDown, ChevronLeft, ChevronRight, X, Type, Bookmark,
 } from "lucide-react";
@@ -107,8 +109,18 @@ export default function BibleReader() {
   const [verseSeen, setVerseSeen] = useState([]);
   const [ttsSpeed, setTtsSpeed] = useState(0.7);
   const { sidebarOpen } = useAuth();
+  const pageActive = usePageActive();
+  const { claimBibleTool, updateBibleTool } = useScripture();
+  const { selectedMood, isPlaying: isMoodPlaying, autoPlayOnTTS, playMood } = useMoodStore();
   const [controlsVisible, setControlsVisible] = useState(false);
   const hideTimerRef = useRef(null);
+
+  const startMoodForTTS = useCallback(() => {
+    if (!autoPlayOnTTS || isMoodPlaying) return;
+    const mood = MOODS.find((item) => item.name === selectedMood)
+      || MOODS.find((item) => item.id === "grateful");
+    if (mood) playMood(mood.id);
+  }, [autoPlayOnTTS, isMoodPlaying, playMood, selectedMood]);
 
   const touchStartX = useRef(0);
   const [searchQuery, setSearchQuery] = useState("");
@@ -172,47 +184,31 @@ export default function BibleReader() {
   });
 
   const { book, chapter, verse } = useParams();
-  const location = useLocation();
-  const isOnBiblePage = location.pathname.includes('/bible');
 
-  // ------------------------------
-  // Stop TTS when navigating away from Bible page
-  // ------------------------------
-  const stopTTsOnLeave = useCallback(() => {
+  const cancelChapterSpeech = useCallback(() => {
     if (window.speechSynthesis) {
       window.speechSynthesis.cancel();
-      console.log('🔊 TTS stopped due to navigation');
     }
   }, []);
 
   useEffect(() => {
-    return () => {
-      // Cleanup: stop TTS when component unmounts
-      stopTTsOnLeave();
-    };
-  }, [stopTTsOnLeave]);
+    return () => cancelChapterSpeech();
+  }, [cancelChapterSpeech]);
 
-  // The reader stays alive in the background (your chapter and place are
-  // kept); stop reading aloud while you're on another page.
-  usePageVisibility({
-    onHide: () => {
-      stopTTsOnLeave();
-      setTtsState({ speaking: false, loading: false, index: -1 });
-    },
-  });
+  const stopReaderSession = useCallback(() => {
+    ttsRef.current?.stop?.();
+    cancelChapterSpeech();
+    setTtsState({ speaking: false, loading: false, index: -1 });
+  }, [cancelChapterSpeech]);
 
-  // Listen for route changes - stop TTS when leaving Bible page
   useEffect(() => {
-    const handleRouteChange = () => {
-      // Check if we're still on a Bible page
-      if (!location.pathname.includes('/bible')) {
-        stopTTsOnLeave();
-      }
-    };
-
-    // Run on location change
-    handleRouteChange();
-  }, [location, stopTTsOnLeave]);
+    if (!pageActive) return;
+    claimBibleTool(
+      "reader",
+      { route: "/bible", reference: "Bible Reader", verseText: "Choose a passage" },
+      { stop: stopReaderSession }
+    );
+  }, [pageActive, claimBibleTool, stopReaderSession]);
 
 
 
@@ -779,6 +775,31 @@ export default function BibleReader() {
     ? `${selectedBookName} ${selectedChapterNumber + 1}`
     : bookIndex < bookNames.length - 1 ? `${bookNames[bookIndex + 1]} 1` : "";
   const showingSearch = hasSearched;
+  const spokenVerseNumber = ttsState.speaking
+    ? verseOffsetsRef.current[ttsState.index]?.verse
+    : null;
+  const contextVerse = showingSearch
+    ? searchResults[0]
+    : displayedVerses.find((item) => item.verse === (spokenVerseNumber || currentVerse)) || displayedVerses[0];
+  const contextReference = contextVerse
+    ? `${contextVerse.book} ${contextVerse.chapter}:${contextVerse.verse}`
+    : selectedBookName
+      ? `${selectedBookName} ${selectedChapterNumber}`
+      : "Bible Reader";
+  const contextRoute = contextVerse
+    ? `/bible/${encodeURIComponent(contextVerse.book)}/${contextVerse.chapter}/${contextVerse.verse}`
+    : selectedBookName
+      ? `/bible/${encodeURIComponent(selectedBookName)}/${selectedChapterNumber}`
+      : "/bible";
+
+  useEffect(() => {
+    updateBibleTool("reader", {
+      route: contextRoute,
+      reference: contextReference,
+      verseText: contextVerse?.text || "",
+      isSpeaking: ttsState.speaking,
+    });
+  }, [pageActive, updateBibleTool, contextRoute, contextReference, contextVerse?.text, ttsState.speaking]);
 
   const QUICK_STARTS = [
     ["Genesis", 1, "In the beginning"],
@@ -978,6 +999,7 @@ export default function BibleReader() {
                   setProgress={setProgress}
                   verseOffsetsRef={verseOffsetsRef}
                   onStateChange={setTtsState}
+                  onPlaybackStart={startMoodForTTS}
                 />
                 <span className="br-listen-label">
                   {ttsState.speaking ? "Reading aloud…" : "Listen to this chapter"}

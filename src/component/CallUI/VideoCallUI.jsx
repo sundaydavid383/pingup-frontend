@@ -9,6 +9,7 @@ import {
   Volume2,
   VolumeX,
   Maximize2,
+  Minimize2,
   Settings
 } from "lucide-react";
 import { CallContext } from "../../context/CallContext";
@@ -33,17 +34,24 @@ const VideoCallUI = ({
   onSpeakerToggle,
   isMuted = false,
   isVideoDisabled = false,
-  isSpeakerOn = true
+  isSpeakerOn = true,
+  isMinimized = false,
+  onMinimize,
+  onExpand,
 }) => {
   const callContext = useContext(CallContext);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const [callTimer, setCallTimer] = useState("00:00");
-  const [pipMode, setPipMode] = useState(false);
   const timerIntervalRef = useRef(null);
 
   const call = callContext && callContext.currentCall ? callContext.currentCall : null;
+  const peerName = call?.direction === "incoming" ? call.initiatorName : call?.receiverName;
+  const peerImage = call?.direction === "incoming" ? call.initiatorImage : call?.receiverImage;
   const callStatusMessage = callContext?.callStatusMessage;
+  const connectedStatus = callContext?.CALL_STATES?.CONNECTED;
+  const connectingStatus = callContext?.CALL_STATES?.CONNECTING;
+  const setCallStatusMessage = callContext?.setCallStatusMessage;
 
   // Debug: Log video call state
   useEffect(() => {
@@ -64,7 +72,7 @@ const VideoCallUI = ({
       localVideoRef.current.srcObject = localStream;
       console.log("📞 VideoCallUI: Local video stream attached");
     }
-  }, [localStream]);
+  }, [localStream, isMinimized]);
 
   // Update remote video
   useEffect(() => {
@@ -72,25 +80,17 @@ const VideoCallUI = ({
       remoteVideoRef.current.srcObject = remoteStream;
       console.log("📞 VideoCallUI: Remote video stream attached");
     }
-  }, [remoteStream]);
+  }, [remoteStream, isMinimized]);
 
-  // Update call timer and status
+  // Update call timer
   const timerStartedRef = useRef(false);
 const callStartTimeRef = useRef(null);
 
 useEffect(() => {
-    const status = call?.status;
-    const CONNECTED = callContext?.CALL_STATES?.CONNECTED;
-    const CONNECTING = callContext?.CALL_STATES?.CONNECTING;
-
-    if (status === CONNECTED && !timerStartedRef.current) {
+      if (call?.status === connectedStatus && !timerStartedRef.current) {
       console.log("📞 VideoCallUI: Call connected, starting timer");
       timerStartedRef.current = true;
       callStartTimeRef.current = Date.now();
-
-      if (!callStatusMessage) {
-        callContext.setCallStatusMessage("✅ Connected");
-      }
 
       timerIntervalRef.current = setInterval(() => {
         const elapsed = Math.floor((Date.now() - callStartTimeRef.current) / 1000);
@@ -108,12 +108,6 @@ useEffect(() => {
           );
         }
       }, 1000);
-
-    } else if (status === CONNECTING) {
-      console.log("📞 VideoCallUI: Call is connecting, showing connecting status");
-      if (!callStatusMessage) {
-        callContext.setCallStatusMessage("🔗 Connecting to " + call.receiverName + "...");
-      }
     }
 
 return () => {
@@ -122,7 +116,17 @@ return () => {
         timerIntervalRef.current = null;
     }
 };
-  }, [call?.status]);
+  }, [call?.status, connectedStatus]);
+
+  useEffect(() => {
+    if (callStatusMessage) return;
+    if (call?.status === connectedStatus) {
+      setCallStatusMessage?.("✅ Connected");
+    } else if (call?.status === connectingStatus) {
+      console.log("📞 VideoCallUI: Call is connecting, showing connecting status");
+      setCallStatusMessage?.("🔗 Connecting to " + (peerName || "contact") + "...");
+    }
+  }, [call?.status, callStatusMessage, connectedStatus, connectingStatus, peerName, setCallStatusMessage]);
 
   const handlePiP = async () => {
     try {
@@ -130,10 +134,8 @@ return () => {
       if (remoteVideoRef.current) {
         if (document.pictureInPictureElement) {
           await document.exitPictureInPicture();
-          setPipMode(false);
         } else {
           await remoteVideoRef.current.requestPictureInPicture();
-          setPipMode(true);
         }
       }
     } catch (error) {
@@ -145,8 +147,29 @@ return () => {
     return null;
   }
 
+  if (isMinimized) {
+    return (
+      <div className="sc-call-mini-video" role="region" aria-label="Ongoing video call">
+        {remoteStream ? (
+          <video ref={remoteVideoRef} autoPlay playsInline className="sc-call-mini-remote" />
+        ) : (
+          <div className="sc-call-mini-placeholder">{peerName || "Connecting…"}</div>
+        )}
+        <video ref={localVideoRef} autoPlay playsInline muted className="sc-call-mini-local" />
+        <div className="sc-call-mini-video-controls">
+          <span>{peerName || "Video call"} · {callTimer}</span>
+          <button type="button" onClick={onExpand} aria-label="Expand call" title="Return to call"><Maximize2 size={17} /></button>
+          <button type="button" className="sc-call-mini-end" onClick={onEndCall} aria-label="End call" title="End call"><PhoneOff size={17} /></button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="fixed inset-0 z-40 bg-black flex flex-col">
+    <div className="fixed inset-0 z-[10000] bg-black flex flex-col" role="dialog" aria-modal="true" aria-label={`Video call with ${peerName || "contact"}`}>
+      <button type="button" className="sc-call-minimize-button" onClick={onMinimize} aria-label="Continue call in background" title="Continue in background">
+        <Minimize2 size={19} />
+      </button>
       {/* Remote Video - Full screen */}
       <div className="flex-1 relative bg-gray-900">
         {remoteStream ? (
@@ -161,12 +184,12 @@ return () => {
             <div className="text-center">
               <div className="w-24 h-24 rounded-full bg-gray-700 mx-auto mb-4 flex items-center justify-center">
                 <img
-                  src={call.receiverImage || "https://via.placeholder.com/100"}
-                  alt={call.receiverName}
+                  src={peerImage || "https://via.placeholder.com/100"}
+                  alt={peerName}
                   className="w-full h-full object-cover rounded-full"
                 />
               </div>
-              <p className="text-white text-lg font-semibold">{call.receiverName}</p>
+              <p className="text-white text-lg font-semibold">{peerName}</p>
               <p className="text-gray-400 text-sm mt-2">
                 {callStatusMessage || (call.status === (callContext && callContext.CALL_STATES && callContext.CALL_STATES.CONNECTED) 
                   ? '✅ Connected' 

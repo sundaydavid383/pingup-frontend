@@ -20,10 +20,10 @@ import CustomAlert from "../component/shared/CustomAlert";
 import { EmptyFeed } from "../component/staterep/EmptyFeed";
 import CreatePostTrigger from "../component/shared/CreatePostTrigger";
 import LiveNowStrip from "../component/live/LiveNowStrip";
+import LiveOrMeet from "../component/live/LiveOrMeet";
 import DailyGuidance from "../component/accountability/DailyGuidance";
 import "../styles/postcard.css";
 import { readCache, writeCache, stampCache, useScrollMemory } from "../utils/pageCache";
-import { usePageVisibility } from "../context/PageActivity";
 // ✅ Use your existing socket from SocketContext
 import { useSocket } from "../context/SocketContext";
 
@@ -53,6 +53,7 @@ const Feed = () => {
   const [sharesCount, setSharesCount] = useState(0);
   const [alert, setAlert] = useState({ show: false, message: "", type: "info" });
   const [newPostsBanner, setNewPostsBanner] = useState(false);
+  const newPostIdsRef = useRef(new Set());
 
   const pageRef = useRef(1);
   const sessionIdRef = useRef(null);
@@ -89,7 +90,10 @@ const Feed = () => {
     async (userId) => {
       if (!userId) return;
       try {
-        const { latitude, longitude, city, country } = await location();
+        // Raises the consent bar if we've never been granted a position;
+        // returns what we last knew (or nothing) rather than prompting.
+        const { latitude, longitude, city, country } = await location({ reason: "feed" });
+        if (!latitude && !city) return; // nothing to send yet
         await axios.get(`${BASE}api/user/getlocation`, {
           params: { userId, currentCity: city, country, latitude, longitude },
           headers: { Authorization: `Bearer ${token}` },
@@ -197,19 +201,29 @@ const Feed = () => {
     // Re-run when hasMore or loadingInitial change so the callback has fresh values
   }, [hasMore, loadingInitial, fetchFeeds]);
 
-  // ✅ FIX 3: Socket effect — getSocket now imported correctly at the top of the file
-useEffect(() => {
-  if (!socket || !user?._id) return;
+// ✅ FIX 3: Socket effect — getSocket now imported correctly at the top of the file
+  useEffect(() => {
+    if (!socket || !user?._id) return;
 
-  const handleNewPost = (data) => {
-    if (data?.authorId === user._id?.toString()) return;
-    console.log("📡 New post detected:", data);
-    setNewPostsBanner(true);
-  };
+    const handleNewPost = (data) => {
+      if (data?.authorId === user._id?.toString()) return;
+      const postId = data?.postId;
+      if (!postId) return;
+      // Only show banner for posts we haven't already announced
+      if (newPostIdsRef.current.has(postId)) return;
+      newPostIdsRef.current.add(postId);
+      // Prevent unbounded growth — keep last 100 announced post IDs
+      if (newPostIdsRef.current.size > 100) {
+        const first = newPostIdsRef.current.values().next().value;
+        newPostIdsRef.current.delete(first);
+      }
+      console.log("📡 New post detected:", data);
+      setNewPostsBanner(true);
+    };
 
-  socket.on("newPostCreated", handleNewPost);
-  return () => socket.off("newPostCreated", handleNewPost);
-}, [socket, user?._id]);
+    socket.on("newPostCreated", handleNewPost);
+    return () => socket.off("newPostCreated", handleNewPost);
+  }, [socket, user?._id]);
 
   const handleShareUpdate = (postId, newCount) => {
     setFeeds((prev) =>
@@ -229,17 +243,10 @@ useEffect(() => {
   // and puts you back where you were when they came from the cache.
   const { resetScroll } = useScrollMemory(FEED_KEY, { ref: mainRef, ready: !loadingInitial && feeds.length > 0 });
 
-  // Back on the feed after a while: offer fresh posts (like X) instead of
-  // reloading under your thumb.
-  usePageVisibility({
-    onShow: () => {
-      if (fetchedAtRef.current && Date.now() - fetchedAtRef.current > FEED_TTL) setNewPostsBanner(true);
-    },
-  });
-
   const handleRefresh = () => {
     setIsRefreshing(true);
     setNewPostsBanner(false);
+    newPostIdsRef.current.clear();
     resetScroll("smooth");
     fetchFeeds(true);
   };
@@ -337,7 +344,8 @@ useEffect(() => {
 
           <StoriesBar />
 
-          <div className="max-w-[500px] mx-auto px-2 sm:px-0">
+          <div className="max-w-[500px] xl:max-w-[560px] 2xl:max-w-[640px] mx-auto px-2 sm:px-0">
+            <LiveOrMeet />
             <LiveNowStrip />
           </div>
 
@@ -346,16 +354,16 @@ useEffect(() => {
           )}
 
           {user && (
-            <div className="max-w-[500px] mx-auto px-2 sm:px-4">
+            <div className="max-w-[500px] xl:max-w-[560px] 2xl:max-w-[640px] mx-auto px-2 sm:px-4">
               <DailyGuidance user={user} />
             </div>
           )}
 
-          <div className="max-w-[500px] mx-auto">
+          <div className="max-w-[500px] xl:max-w-[560px] 2xl:max-w-[640px] mx-auto">
             <CreatePostTrigger />
           </div>
 
-          <div className="space-y-4 py-4 no-scrollbar pb-25 relative max-w-[500px] mx-auto">
+          <div className="space-y-4 py-4 no-scrollbar pb-25 relative max-w-[500px] xl:max-w-[560px] 2xl:max-w-[640px] mx-auto">
             {loadingInitial ? (
               <PostCardSkeleton />
             ) : feeds?.length === 0 ? (

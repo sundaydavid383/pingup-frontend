@@ -94,6 +94,30 @@ useEffect(() => {
     return <Ic size={size} />;
   };
 
+  // Overlapping avatar chips for grouped notifications (e.g. "A and 4 others").
+  const AvatarStack = ({ entities = [] }) => {
+    const shown = entities.slice(0, 3);
+    if (!shown.length) return null;
+    return (
+      <div className="gn-avatars" aria-hidden="true">
+        {shown.map((e, i) => (
+          <span
+            key={e.id || i}
+            className="gn-avatar"
+            style={{ marginLeft: i === 0 ? 0 : -8, zIndex: shown.length - i }}
+            title={e.name}
+          >
+            {e.image ? (
+              <img src={e.image} alt="" onError={(ev) => { ev.currentTarget.style.display = 'none'; }} />
+            ) : (
+              <span className="gn-avatar-fallback">{(e.name || '?').charAt(0).toUpperCase()}</span>
+            )}
+          </span>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <>
 
@@ -153,13 +177,18 @@ useEffect(() => {
   onClick={() => handleNotificationClick(notif)}
 >
                 <div className="gn-item-row">
-                  <div className="gn-icon-wrap">
-                    <CatIcon cat={activeCategory} size={18} />
-                  </div>
+                  {notif.entities && notif.entities.length > 0 ? (
+                    <AvatarStack entities={notif.entities} />
+                  ) : (
+                    <div className="gn-icon-wrap">
+                      <CatIcon cat={activeCategory} size={18} />
+                    </div>
+                  )}
                   <div className="gn-text">
                     <p className="gn-msg">{notif.text}</p>
                     <span className="gn-time" title={new Date(notif.createdAt).toLocaleString()}>{moment(notif.createdAt).fromNow()}</span>
                   </div>
+                  {notif.count > 1 && <span className="gn-count" title={`${notif.count} people`}>{notif.count}</span>}
                   {!notif.isRead && <span className="gn-dot" />}
                 </div>
                 <div className="gn-actions">

@@ -79,7 +79,7 @@ export function useSupportChat() {
     dispatch({ type: 'SEND_ERROR', quota: true, message });
   };
 
-  const send = useCallback(async (text) => {
+  const send = useCallback(async (text, pageContext) => {
     const trimmed = text.trim();
     if (!trimmed || state.status === 'sending' || state.status === 'quota_exceeded') return;
 
@@ -93,7 +93,7 @@ export function useSupportChat() {
       try {
         const { data } = await axiosBase.post(
           '/api/voicebip/chat',
-          { message: trimmed, history: historySnapshot },
+          { message: trimmed, history: historySnapshot, pageContext },
           { signal: abortRef.current.signal }
         );
         dispatch({

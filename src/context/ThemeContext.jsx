@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef } f
 import axiosBase from "../utils/axiosBase";
 import { useAuth } from "./AuthContext";
 // Import the theme data and helper from your component file
-import { THEMES, applyThemeVars, themeVarsFor, themeMode } from "../component/ThemeDropdown";
+import { THEMES, applyThemeVars, themeVarsFor, themeMode } from "../component/themes";
 
 const ThemeContext = createContext();
 const THEME_KEY = "chat_theme_pref";
@@ -104,6 +104,8 @@ export const ThemeProvider = ({ children }) => {
   const { token } = useAuth() || {};
   const saveTimer = useRef(null);
   const pendingSave = useRef({});
+  const hasLocalThemeSelection = useRef(false);
+  const selectionOwnerRef = useRef(token);
   const persist = useCallback((patch) => {
     if (!localStorage.getItem("token")) return;
     pendingSave.current = { ...pendingSave.current, ...patch };
@@ -111,9 +113,18 @@ export const ThemeProvider = ({ children }) => {
     saveTimer.current = setTimeout(() => {
       const body = pendingSave.current;
       pendingSave.current = {};
-      axiosBase.put("/api/settings/theme", body).catch(() => {});
+      axiosBase.put("/api/settings/theme", body).catch((error) => {
+        console.error("Unable to save theme preferences:", error);
+      });
     }, 400);
   }, []);
+
+  useEffect(() => {
+    if (selectionOwnerRef.current !== token) {
+      selectionOwnerRef.current = token;
+      hasLocalThemeSelection.current = false;
+    }
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -126,9 +137,11 @@ export const ThemeProvider = ({ children }) => {
         if (tp.syncedAt) {
           // The account has a saved choice: adopt it on this device.
           const key = fromServerTheme(tp.theme);
-          if (key && (key === "system" || THEMES[key])) setCurrentTheme(key);
+          if (!hasLocalThemeSelection.current && key && (key === "system" || THEMES[key])) {
+            setCurrentTheme(key);
+          }
           if (tp.fontSize && FONT_SCALE[tp.fontSize]) setFontSize(tp.fontSize);
-        } else {
+        } else if (!hasLocalThemeSelection.current) {
           // Never saved before: keep this device's look and save it to the account.
           persist({
             theme: toServerTheme(localStorage.getItem(THEME_KEY) || "system"),
@@ -142,9 +155,12 @@ export const ThemeProvider = ({ children }) => {
 
   /** A theme the user picked (saved to their account). */
   const chooseTheme = useCallback((key) => {
+    if (key !== "system" && !THEMES[key]) return;
+    hasLocalThemeSelection.current = true;
+    applyTheme(key);
     setCurrentTheme(key);
     persist({ theme: toServerTheme(key) });
-  }, [persist]);
+  }, [applyTheme, persist]);
   /** A text size the user picked (saved to their account). */
   const chooseFontSize = useCallback((size) => {
     setFontSize(size);

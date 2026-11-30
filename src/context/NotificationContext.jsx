@@ -96,7 +96,15 @@ export const NotificationProvider = ({ children }) => {
   const addNotification = useCallback((notif) => {
     const id = idOf(notif);
     if (id && pendingDeletesRef.current.has(id)) return;
-    setNotifications((prev) => (prev.some((n) => idOf(n) === id) ? prev : [{ ...notif, _id: id }, ...prev]));
+    setNotifications((prev) => {
+      const idx = prev.findIndex((n) => idOf(n) === id);
+      if (idx === -1) return [{ ...notif, _id: id }, ...prev];
+      // Upsert: grouped notifications arrive with the same id but an updated
+      // count / entities / text. Replace in place and keep an optimistic read.
+      const next = prev.slice();
+      next[idx] = { ...prev[idx], ...notif, _id: id, isRead: notif.isRead || prev[idx].isRead };
+      return next;
+    });
   }, []);
 
   const markAllRead = useCallback(async () => {

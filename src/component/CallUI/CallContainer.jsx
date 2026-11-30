@@ -1,13 +1,17 @@
-import React, { useContext, useEffect, useRef, useCallback } from "react";
-import { PhoneOff, Phone, Video, X } from "lucide-react";
+import React, { useContext, useEffect, useRef, useCallback, useState } from "react";
+import { createPortal } from "react-dom";
+import { PhoneOff, Phone, Video, X, Minimize2, Maximize2 } from "lucide-react";
 import { CallContext } from "../../context/CallContext";
+import { useExclusiveOverlay } from "../../context/OverlayContext";
 import { useSocket } from "../../context/useSocket";
 import useWebRTC from "../../hooks/useWebRTC";
 import useCallManager from "../../hooks/useCallManager";
 import IncomingCallModal from "./IncomingCallModal";
 import VideoCallUI from "./VideoCallUI";
 import AudioCallUI from "./AudioCallUI";
+import CallPermissionModal from "./CallPermissionModal";
 import "./callStatus.css";
+import ProfileAvatar from "../shared/ProfileAvatar";
 
 /**
  * CallContainer — mounts once around the app and renders whichever call UI
@@ -18,13 +22,35 @@ const CallContainer = ({ user, children }) => {
   const callContext = useContext(CallContext);
   const { socket } = useSocket() || {};
   const connStateRef = useRef(null);
+  const [isMinimized, setIsMinimized] = useState(false);
 
   const onConnectionState = useCallback((s) => connStateRef.current?.(s), []);
-  const onError = useCallback((err) => callContext?.setCallError(err.message), [callContext]);
+
+  /**
+   * A microphone/camera failure isn't a toast — it's a dead end until the
+   * person changes a browser setting. Those get the step-by-step guide;
+   * everything else stays a transient message.
+   */
+  const onError = useCallback((err) => {
+    if (err?.code === "MEDIA" && err.reason) {
+      callContext?.setMediaIssue?.({ reason: err.reason, video: !!err.video });
+      return;
+    }
+    callContext?.setCallError(err.message);
+  }, [callContext]);
 
   const webrtc = useWebRTC({ socket, onConnectionState, onError });
   const manager = useCallManager({ socket, user, webrtcManager: webrtc });
   connStateRef.current = manager.onConnectionState;
+  const currentCallId = callContext?.currentCall?.callId;
+
+  /* A ringing or connected call owns the screen: the mini players, the Bible
+     bar, the page guide and the scripture sheet all stand down for it. */
+  useExclusiveOverlay("call", Boolean(currentCallId) && !isMinimized, () => {}, "stage");
+
+  useEffect(() => {
+    setIsMinimized(false);
+  }, [currentCallId]);
 
   // Expose to useCall() (ChatBox call buttons etc.)
   useEffect(() => {
@@ -68,10 +94,8 @@ const CallContainer = ({ user, children }) => {
     isSpeakerOn: call?.speakerOn,
   };
 
-  return (
-    <div className="relative w-full h-full">
-      {children}
-
+  const callUi = (
+    <>
       {isIncomingRinging && (
         <IncomingCallModal onAccept={() => manager.acceptCall()} onReject={(reason) => manager.rejectCall(reason)} />
       )}
@@ -79,6 +103,9 @@ const CallContainer = ({ user, children }) => {
       {isActive && call.type === T.VIDEO && (
         <VideoCallUI
           {...controls}
+          isMinimized={isMinimized}
+          onMinimize={() => setIsMinimized(true)}
+          onExpand={() => setIsMinimized(false)}
           onVideoToggle={(disabled) => {
             webrtc.setVideoEnabled(!disabled);
             callContext.toggleVideo(disabled);
@@ -86,46 +113,102 @@ const CallContainer = ({ user, children }) => {
           isVideoDisabled={call.videoDisabled}
         />
       )}
-      {isActive && call.type !== T.VIDEO && <AudioCallUI {...controls} />}
+      {isActive && call.type !== T.VIDEO && (
+        <AudioCallUI {...controls} isMinimized={isMinimized} onMinimize={() => setIsMinimized(true)} onExpand={() => setIsMinimized(false)} />
+      )}
 
-      {(isOutgoingPending || isEnded) && (
+      {!isMinimized && (isOutgoingPending || isEnded) && (
         <CallStatusCard
           call={call}
           message={callStatusMessage}
           ended={isEnded}
+          onMinimize={() => setIsMinimized(true)}
           onCancel={() => (isEnded ? callContext.clearCall() : manager.endCall())}
         />
       )}
 
-      {/* "Missed call from …" etc. when no call is on screen */}
+      {isMinimized && call && !isActive && (
+        <CallFloatingBar
+          call={call}
+          message={callStatusMessage}
+          ended={isEnded}
+          onExpand={() => setIsMinimized(false)}
+          onEnd={() => (isEnded ? callContext.clearCall() : manager.endCall())}
+        />
+      )}
+
+      {/* Microphone / camera blocked: the fix, spelled out for this browser. */}
+      {callContext.mediaIssue && (
+        <CallPermissionModal
+          reason={callContext.mediaIssue.reason}
+          video={callContext.mediaIssue.video}
+          onClose={() => {
+            if (manager.lastAttemptRef) manager.lastAttemptRef.current = null;
+            callContext.setMediaIssue(null);
+          }}
+          onRetry={async () => {
+            const pending = manager.lastAttemptRef?.current;
+            callContext.setMediaIssue(null);
+            if (pending) {
+              // An outgoing call we abandoned — place it again.
+              manager.retryLastCall();
+              return;
+            }
+            // An incoming call we couldn't answer: just get the permission
+            // sorted now so the next ring goes through. A failure re-opens
+            // this modal through the usual error path.
+            webrtc.cleanup();
+            try {
+              await webrtc.prepareMedia(callContext.mediaIssue?.video ? "video" : "audio");
+              webrtc.cleanup(); // release the mic until a real call needs it
+            } catch { /* the guide comes back with the reason */ }
+          }}
+          onVoiceInstead={() => {
+            const a = manager.lastAttemptRef?.current;
+            callContext.setMediaIssue(null);
+            if (a) manager.initiateCall(a.receiverId, a.receiverName, "audio", a.receiverImage);
+          }}
+        />
+      )}
+
       {!call && callStatusMessage && <div className="csc-toast" role="status">{callStatusMessage}</div>}
       {callContext.callError && !isEnded && (
         <div className="csc-toast csc-toast-error" role="alert">{callContext.callError}</div>
       )}
+    </>
+  );
+
+  return (
+    <div className="relative w-full h-full">
+      {children}
+      {createPortal(callUi, document.body)}
     </div>
   );
 };
 
-const initials = (name = "") =>
-  name.split(" ").map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
-
-const CallStatusCard = ({ call, message, ended, onCancel }) => {
+const CallStatusCard = ({ call, message, ended, onCancel, onMinimize }) => {
   const isVideo = call.type === "video";
-  const name = call.receiverName || "Contact";
+  const incoming = call.direction === "incoming";
+  const name = incoming ? call.initiatorName || "Contact" : call.receiverName || "Contact";
+  // ProfileAvatar looks the photo up by id when the call payload has none.
+  const person = incoming
+    ? { _id: call.initiatorId, name, profilePicUrl: call.initiatorImage || "" }
+    : { _id: call.receiverId, name, profilePicUrl: call.receiverImage || "" };
   return (
     <div className="csc-backdrop">
       <div className={`csc-card${ended ? " csc-ended" : ""}`} role="dialog" aria-live="polite">
+        {!ended && (
+          <button type="button" className="csc-minimize" onClick={onMinimize} aria-label="Continue call in background" title="Continue in background">
+            <Minimize2 size={17} />
+          </button>
+        )}
         <div className="sc-eyebrow" style={{ textAlign: "center" }}>
           {isVideo ? <Video size={12} /> : <Phone size={12} />} {isVideo ? "Video call" : "Voice call"}
         </div>
         <div className="csc-avatar-wrap">
           {!ended && <span className="csc-wave" />}
           {!ended && <span className="csc-wave csc-wave-2" />}
-          {call.receiverImage ? (
-            <img className="csc-avatar" src={call.receiverImage} alt="" />
-          ) : (
-            <div className="csc-avatar csc-avatar-fallback">{initials(name)}</div>
-          )}
+          <ProfileAvatar user={person} size={96} className="csc-avatar" />
         </div>
         <h2 className="sc-display csc-name">{name}</h2>
         <p className="csc-status">{message || (ended ? "Call ended" : "Calling…")}</p>
@@ -138,6 +221,26 @@ const CallStatusCard = ({ call, message, ended, onCancel }) => {
         </button>
         <span className="csc-hint">{ended ? "Dismiss" : "Cancel"}</span>
       </div>
+    </div>
+  );
+};
+
+const CallFloatingBar = ({ call, message, ended, onExpand, onEnd }) => {
+  const isIncoming = call.direction === "incoming";
+  const name = isIncoming ? call.initiatorName : call.receiverName;
+  const callType = call.type === "video" ? "Video" : "Voice";
+  return (
+    <div className="sc-call-mini" role="region" aria-label={`${callType} call controls`}>
+      <div className="sc-call-mini-copy">
+        <span className="sc-call-mini-title">{ended ? "Call ended" : `${callType} call`}</span>
+        <span className="sc-call-mini-subtitle">{name || "Contact"}{message ? ` · ${message}` : ""}</span>
+      </div>
+      <button type="button" onClick={onExpand} aria-label="Expand call" title="Return to call">
+        <Maximize2 size={18} />
+      </button>
+      <button type="button" className="sc-call-mini-end" onClick={onEnd} aria-label={ended ? "Dismiss call" : "End call"} title={ended ? "Dismiss" : "End call"}>
+        {ended ? <X size={18} /> : <PhoneOff size={18} />}
+      </button>
     </div>
   );
 };

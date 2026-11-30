@@ -1,233 +1,150 @@
-import React, { useRef, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router-dom";
+import { X, CornerUpLeft } from "lucide-react";
 import { useAudioPlayer } from "../../context/AudioPlayerContext";
-import { Play, Pause, X } from "lucide-react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useExclusiveOverlay } from "../../context/OverlayContext";
+import { MOBILE_MAX } from "../../constants/breakpoints";
+import VoiceNoteCard from "./VoiceNoteCard";
 import "../../styles/voicenotecard.css";
 
-export default function GlobalVoiceModal() {
+const MAX_W = 272;
+const CARD_H = 150;
+const MARGIN = 12;
+
+/** Width that actually fits this viewport — a fixed 272px overflowed a
+ *  320px phone once the margins were counted. */
+const cardWidth = () =>
+  Math.max(200, Math.min(MAX_W, (typeof window === "undefined" ? MAX_W : window.innerWidth) - MARGIN * 2));
+
+/**
+ * Floating voice-note card.
+ *
+ * Appears only once the note that is playing has scrolled out of view, so
+ * listening survives scrolling the feed. Drag it where you like; "back to
+ * post" scrolls (or navigates) to the note it came from; the cross stops
+ * playback outright.
+ */
+export default function GlobalAudioModal() {
   const {
     currentUrl,
-    isPlaying,
-    togglePlay,
-    progress,
-    seek,
-    audioRef,
-    analyserRef,
     activeInView,
-    setActiveInView,
-    scrollToCurrentAudio,
+    meta,
     clearAudio,
-    currentTime,
-    duration,
-    formatTime,
+    scrollToCurrentAudio,
   } = useAudioPlayer();
 
-  const location  = useLocation();
-  const navigate  = useNavigate();
-  const canvasRef = useRef(null);
-  const [, forceUpdate] = useState(0);
+  const navigate = useNavigate();
+  const dragRef = useRef({ active: false, dx: 0, dy: 0 });
+  const [pos, setPos] = useState(null);
 
-  // Triggers re-render when audio changes so canvas reattaches
-  useEffect(() => {
-    forceUpdate((n) => n + 1);
-  }, [currentUrl, isPlaying]);
-
-  /* ── Drag state ─────────────────────────────────────────────── */
-  const [position, setPosition] = useState({ x: 20, y: 20 });
-  const offsetRef   = useRef({ x: 0, y: 0 });
-  const draggingRef = useRef(false);
-
-  /* ── Visibility — original logic, UNCHANGED ────────────────── */
-  const shouldShow = !!currentUrl && (
-    location.pathname !== "/" ||
-    !activeInView
+  // Only when something is playing *and* its card isn't on screen — and only
+  // if no other docked player, dialog or call already owns the screen.
+  const visible = useExclusiveOverlay(
+    "voice-note-pip",
+    !!currentUrl && !activeInView,
+    clearAudio,
+    "dock"
   );
 
-  /* ── Visualizer ─────────────────────────────────────────────── */
   useEffect(() => {
-    const canvas   = canvasRef.current;
-    const analyser = analyserRef.current;
-    if (!canvas || !analyser || !isPlaying) return;
-
-    const ctx = canvas.getContext("2d");
-    canvas.width  = canvas.offsetWidth  || 200;
-    canvas.height = canvas.offsetHeight || 40;
-
-    const bufferLength = analyser.frequencyBinCount;
-    const dataArray    = new Uint8Array(bufferLength);
-
-    let rafId;
-
-    const draw = () => {
-      analyser.getByteFrequencyData(dataArray);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      // Party gradient: primary-color → primary → color-5 → purple accent
-      const grad = ctx.createLinearGradient(0, 0, canvas.width, 0);
-      grad.addColorStop(0,    "var(--primary)");  // --primary-color
-      grad.addColorStop(0.4,  "var(--primary)");  // --primary
-      grad.addColorStop(0.75, "#8fd3f4");  // --color-5
-      grad.addColorStop(1,    "#836df0");  // purple accent
-
-      const barCount = Math.floor(bufferLength / 2);
-      const barW     = canvas.width / barCount;
-      const midY     = canvas.height / 2;
-
-      for (let i = 0; i < barCount; i++) {
-        const half = (dataArray[i] / 255) * midY;
-        ctx.fillStyle = grad;
-        // Mirrored bars grow from centre
-        ctx.beginPath();
-        ctx.roundRect(
-          i * barW + 1,
-          midY - half,
-          Math.max(barW - 2.5, 1),
-          half * 2,
-          2
-        );
-        ctx.fill();
-      }
-
-      rafId = requestAnimationFrame(draw);
-    };
-
-    draw();
-    return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, currentUrl, forceUpdate]);
-
-  /* ── Drag logic — UNCHANGED ─────────────────────────────────── */
-  const startDrag = (x, y) => {
-    draggingRef.current = true;
-    offsetRef.current   = { x: x - position.x, y: y - position.y };
-  };
-
-  const onDrag = (x, y) => {
-    if (!draggingRef.current) return;
-    setPosition({
-      x: x - offsetRef.current.x,
-      y: y - offsetRef.current.y,
+    if (!visible || pos) return;
+    // Clear the bottom nav, which shows at MOBILE_MAX and below.
+    const bottomGap = window.innerWidth <= MOBILE_MAX ? 84 : MARGIN;
+    setPos({
+      x: Math.max(MARGIN, window.innerWidth - cardWidth() - MARGIN),
+      y: Math.max(MARGIN, window.innerHeight - CARD_H - bottomGap),
     });
-  };
+  }, [visible, pos]);
 
-  const stopDrag = () => {
-    draggingRef.current = false;
-  };
+  useEffect(() => { if (!visible) setPos(null); }, [visible]);
 
-  // Mouse
-  const onMouseDown = (e) => startDrag(e.clientX, e.clientY);
-  const onMouseMove = (e) => onDrag(e.clientX, e.clientY);
-  const onMouseUp   = stopDrag;
-
-  // Touch
-  const onTouchStart = (e) => {
-    const t = e.touches[0];
-    startDrag(t.clientX, t.clientY);
-  };
-
-  const onTouchMove = (e) => {
-    if (!draggingRef.current) return; // allow normal scroll when not dragging
-    e.preventDefault();               // only prevent when dragging
-    const t = e.touches[0];
-    onDrag(t.clientX, t.clientY);
-  };
-
-  const onTouchEnd = stopDrag;
+  const clamp = useCallback((x, y) => ({
+    x: Math.min(Math.max(MARGIN, x), Math.max(MARGIN, window.innerWidth - cardWidth() - MARGIN)),
+    y: Math.min(Math.max(MARGIN, y), Math.max(MARGIN, window.innerHeight - CARD_H - MARGIN)),
+  }), []);
 
   useEffect(() => {
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup",   onMouseUp);
-    window.addEventListener("touchmove", onTouchMove, { passive: false });
-    window.addEventListener("touchend",  onTouchEnd);
-
+    if (!visible) return;
+    const onResize = () => setPos((p) => (p ? clamp(p.x, p.y) : p));
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
     return () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup",   onMouseUp);
-      window.removeEventListener("touchmove", onTouchMove);
-      window.removeEventListener("touchend",  onTouchEnd);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
     };
-  }, []);
+  }, [visible, clamp]);
 
-  /* ── Render ─────────────────────────────────────────────────── */
-  if (!shouldShow) return null;
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (e) => { if (e.key === "Escape") clearAudio(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, clearAudio]);
 
-  const pct = duration ? (currentTime / duration) * 100 : 0;
+  if (!visible || !pos) return null;
 
-  return (
+  /* Dragging: ignore the controls so play/seek still work. */
+  const onPointerDown = (e) => {
+    if (e.target.closest("button, .vn-bars")) return;
+    dragRef.current = { active: true, dx: e.clientX - pos.x, dy: e.clientY - pos.y };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onPointerMove = (e) => {
+    if (!dragRef.current.active) return;
+    setPos(clamp(e.clientX - dragRef.current.dx, e.clientY - dragRef.current.dy));
+  };
+  const onPointerUp = () => { dragRef.current.active = false; };
+
+  const goBack = () => {
+    // The card may still be mounted further up the page; if not, open the post.
+    if (!scrollToCurrentAudio() && meta?.postId) navigate(`/post/${meta.postId}`);
+  };
+
+  return createPortal(
     <div
-      className="vn-global"
-      onMouseDown={onMouseDown}
-      onTouchStart={onTouchStart}
-      // onClick={() => {
-      //   setTimeout(() => { scrollToCurrentAudio(); }, 100);
-      //   navigate("/");
-      // }}
-      style={{
-        position:    "fixed",
-        left:        position.x,
-        top:         position.y,
-        touchAction: "pan-y",
-      }}
+      className="vn-float"
+      style={{ left: pos.x, top: pos.y, width: cardWidth() }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      role="dialog"
+      aria-label="Voice note player"
     >
-      {/* Rotating conic shimmer ring */}
-      <div className="vn-global__conic" aria-hidden="true" />
-
-      {/* Animated top glow bar */}
-      <div className="vn-global__bar" aria-hidden="true" />
-
-      {/* Close */}
-      <button
-        className="vn-global__close"
-        onClick={() => clearAudio()}
-        aria-label="Close player"
-      >
-        <X size={14} />
-      </button>
-
-      {/* ── Main row: play + label + canvas ── */}
-      <div className="vn-global__inner">
-
-        <button
-          className="vn-global__play"
-          onClick={() => togglePlay(currentUrl)}
-          aria-label={isPlaying ? "Pause" : "Play"}
-        >
-          {isPlaying ? <Pause size={18} /> : <Play size={18} />}
-        </button>
-
-        <div className="vn-global__body">
-          <span className="vn-global__label">Voice Note</span>
-          <canvas ref={canvasRef} className="vn-global__canvas" />
+      <div className="vn-float__head">
+        <span className="vn-float__eyebrow"><i />Now playing</span>
+        <div className="vn-float__actions">
+          <button
+            type="button"
+            className="vn-float__icon"
+            onClick={goBack}
+            aria-label="Back to the post"
+            title="Back to the post"
+          >
+            <CornerUpLeft size={14} />
+          </button>
+          <button
+            type="button"
+            className="vn-float__icon is-danger"
+            onClick={clearAudio}
+            aria-label="Stop and close"
+            title="Stop"
+          >
+            <X size={14} />
+          </button>
         </div>
       </div>
 
-      {/* ── Timer ── */}
-      {formatTime && duration > 0 && (
-        <div className="vn-global__timer">
-          <span>{formatTime(currentTime)}</span>
-          <span>{formatTime(duration)}</span>
-        </div>
+      {meta?.author && (
+        <p className="vn-float__who">
+          <strong>{meta.author}</strong>{meta.text ? ` · ${meta.text}` : ""}
+        </p>
       )}
 
-      {/* ── Scrubber ── */}
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={pct}
-        className="vn-global__range"
-        style={{
-          background: `linear-gradient(
-            to right,
-            var(--primary-color) ${pct}%,
-            var(--hover-light)   ${pct}%
-          )`,
-        }}
-        onChange={(e) => {
-          const newTime = (Number(e.target.value) / 100) * duration;
-          audioRef.current.currentTime = newTime;
-          seek((newTime / duration) * 100);
-        }}
-      />
-    </div>
+      {/* The same card as in the feed — one implementation, one look. */}
+      <VoiceNoteCard audioUrl={currentUrl} meta={meta} compact detached />
+    </div>,
+    document.body
   );
 }

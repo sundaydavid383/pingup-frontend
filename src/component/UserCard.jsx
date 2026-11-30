@@ -29,7 +29,7 @@ export default function UserCard({ user: rawUser, onUserUpdate, onDismiss }) {
     _id:              rawUser._id || String(rawUser.id || ""),
     name:             rawUser.name || rawUser.full_name || rawUser.displayName || "",
     username:         rawUser.username || rawUser.handle || "",
-    profilePic:       rawUser.profilePicUrl || rawUser.profile_image || rawUser.profileImage || "",
+    profilePicUrl:    rawUser.profilePicUrl || rawUser.profile_image || rawUser.profileImage || "",
     profilePicBackground: rawUser.profilePicBackground,
     bio:              rawUser.bio || rawUser.description || "",
     location:         rawUser.currentCity || rawUser.location || rawUser.city || "",
@@ -189,10 +189,13 @@ export default function UserCard({ user: rawUser, onUserUpdate, onDismiss }) {
         <div className="pc2-top" role="link" tabIndex={0}
           onClick={() => navigate(`/profile/${user._id}`)}
           onKeyDown={(e) => e.key === "Enter" && navigate(`/profile/${user._id}`)}>
-          <ProfileAvatar
-            user={{ name: user.name || user.username, profilePicUrl: user.profilePic, profilePicBackground: user.profilePicBackground }}
-            size={52}
-          />
+          <div className="pc2-avatar">
+            <ProfileAvatar
+              user={{ _id: user._id, name: user.name || user.username, profilePicUrl: user.profilePicUrl, profilePicBackground: user.profilePicBackground }}
+              size={56}
+              ring={false}
+            />
+          </div>
           <div className="pc2-id">
             <div className="pc2-name">{user.name || user.username}</div>
             {user.username && <div className="pc2-handle">@{user.username}</div>}
@@ -200,15 +203,37 @@ export default function UserCard({ user: rawUser, onUserUpdate, onDismiss }) {
         </div>
 
         {user.reason && (
-          <span className="pc2-reason"><Sparkles size={12} />{user.reason}</span>
+          <div className="pc2-reason" title={user.reason}>
+            <Sparkles size={12} />{user.reason}
+          </div>
         )}
 
         {user.bio && <p className="pc2-bio">{user.bio}</p>}
 
-        <div className="pc2-meta">
-          {user.occupation && <span><Briefcase size={13} />{user.occupation}</span>}
-          {user.location && <span><MapPin size={13} />{user.location}</span>}
-          <span><Users size={13} />{followersCount} {followersCount === 1 ? "follower" : "followers"}</span>
+        {(user.occupation || user.location) && (
+          <div className="pc2-meta">
+            {user.occupation && (
+              <span className="pc2-chip" title={user.occupation}>
+                <Briefcase size={12} />{user.occupation}
+              </span>
+            )}
+            {user.location && (
+              <span className="pc2-chip" title={user.location}>
+                <MapPin size={12} />{user.location}
+              </span>
+            )}
+          </div>
+        )}
+
+        <div className="pc2-foot">
+          <span className="pc2-stat">
+            <Users size={13} />
+            <b>{Number(followersCount || 0).toLocaleString()}</b>
+            {followersCount === 1 ? "follower" : "followers"}
+          </span>
+          {connectionStatus === "connected" && (
+            <span className="pc2-tag"><Check size={11} /> Connected</span>
+          )}
         </div>
 
         {!isSelf && (

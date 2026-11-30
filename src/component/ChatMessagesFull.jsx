@@ -59,15 +59,20 @@ const { setUnreadForChat } = useMessageSeen();
 const firstUnreadMessageId = useMemo(() => {
   if (!seenManager.hasInitialized) return null;
   const boundary = seenManager.chatOpenLastSeenMessage;
-  const candidates = messages.filter((m) =>
-    m.from_user_id !== user._id &&
-    !String(m._id).startsWith('temp_') &&
-    (!boundary || new Date(m.createdAt) > new Date(boundary.createdAt))
-  );
-  if (candidates.length === 0) return null;
-  return candidates.reduce((earliest, current) =>
-    new Date(current.createdAt) < new Date(earliest.createdAt) ? current : earliest
-  )._id;
+  const after = boundary ? Date.parse(boundary.createdAt) : -Infinity;
+
+  // One pass, comparing numbers: the old version built an intermediate array
+  // and allocated two Date objects per comparison.
+  let bestId = null;
+  let bestAt = Infinity;
+  for (const m of messages) {
+    if (m.from_user_id === user._id) continue;
+    if (String(m._id).startsWith("temp_")) continue;
+    const at = Date.parse(m.createdAt);
+    if (!(at > after)) continue;
+    if (at < bestAt) { bestAt = at; bestId = m._id; }
+  }
+  return bestId;
 }, [messages, seenManager.hasInitialized, seenManager.chatOpenLastSeenMessage, user._id]);
 
   // State for message options dropdown
@@ -397,38 +402,54 @@ useEffect(() => {
       }
     }
   }, [setMessages, socket, chatId]);
-  // Group messages by day
+  /* ── Day separators ───────────────────────────────────────────────
+     This used to run on every render and, per message, allocate three
+     Date objects and call toDateString() three times — about 1,500
+     locale conversions for a 500-message thread, repeated on every
+     keystroke and every typing-indicator tick. Now it runs only when the
+     message list actually changes, and each message costs one Date and
+     one integer comparison. Labels are formatted once per day, not once
+     per message, and the groups come out already in order, so there is no
+     second date-parsing sort afterwards. */
+  const { groupedMessages, sortedDates } = useMemo(() => {
+    // Local midnight today and yesterday, as timestamps.
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfYesterday = startOfToday - 86_400_000;
 
-  const groupedMessages = messages.reduce((acc, msg) => {
-    const messageDate = new Date(msg.createdAt);
-    const today = new Date();
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
+    const groups = {};
+    const order = [];
+    const labelFor = new Map(); // dayStart → label, so we format once per day
 
-    let dateKey;
-    if (messageDate.toDateString() === today.toDateString()) {
-      dateKey = "Today";
-    } else if (messageDate.toDateString() === yesterday.toDateString()) {
-      dateKey = "Yesterday";
-    } else {
-      dateKey = messageDate.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
+    // Oldest first. A copy, so we never reorder the caller's array.
+    const ordered = [...messages].sort(
+      (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+    );
+
+    for (const msg of ordered) {
+      const d = new Date(msg.createdAt);
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+      let key = labelFor.get(dayStart);
+      if (key === undefined) {
+        key =
+          dayStart === startOfToday
+            ? "Today"
+            : dayStart === startOfYesterday
+            ? "Yesterday"
+            : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+        labelFor.set(dayStart, key);
+      }
+
+      if (!groups[key]) {
+        groups[key] = [];
+        order.push(key);
+      }
+      groups[key].push(msg);
     }
 
-    if (!acc[dateKey]) acc[dateKey] = [];
-    acc[dateKey].push(msg);
-    return acc;
-  }, {});
-
-  // Sort dates oldest → newest
-  const sortedDates = Object.keys(groupedMessages).sort((a, b) => {
-    const dateA = new Date(groupedMessages[a][0].createdAt);
-    const dateB = new Date(groupedMessages[b][0].createdAt);
-    return dateA - dateB;
-  });
+    return { groupedMessages: groups, sortedDates: order };
+  }, [messages]);
   // All socket listeners and seen logic now handled by useSeenManager hook
   // Location: seenManager.lastSeenMessage, seenManager.receiverLastSeen, etc.
   const handleContextMenu = useCallback((msg, event) => {

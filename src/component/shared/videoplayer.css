@@ -1,526 +1,413 @@
-/* video-player.css - normal CSS (no Tailwind). Tune variables at top. */
-/* Volume slider YouTube-style - horizontal, appears next to icon */
-:root {
-  --vp-bg: rgba(0, 0, 0, 0.6);
-  --vp-control-height: 46px;
-  --vp-radius: 10px;
-  --vp-gap: 8px;
-  --vp-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
-}
+/* ═══════════════════════════════════════════════════════════════════
+   Inline video player.
+   Dark, edge-to-edge frame; controls ride a bottom scrim so they stay
+   readable over any footage. Touch targets are 40px+ throughout.
+   ═══════════════════════════════════════════════════════════════════ */
 
-
-/* container - updated for tall portrait videos */
 .vp-container {
+  /* Follows the chat theme when inside a conversation, the app accent
+     elsewhere. The frame stays near-black on purpose — footage needs a
+     neutral surround — but it is tinted a few percent towards the accent so
+     the player belongs to the theme instead of sitting outside it. */
+  --vp-primary: var(--input-accent, var(--primary, #2f5bd8));
+  --vp-frame: color-mix(in srgb, var(--vp-primary) 7%, #06080f);
+  --vp-scrim: linear-gradient(180deg,
+    transparent 0%,
+    color-mix(in srgb, var(--vp-primary) 8%, rgba(0, 0, 0, .45)) 45%,
+    color-mix(in srgb, var(--vp-primary) 10%, rgba(0, 0, 0, .86)) 100%);
+  --vp-chip: rgba(255, 255, 255, .13);
+  --vp-chip-hover: rgba(255, 255, 255, .24);
+
   position: relative;
   width: 100%;
   max-width: 100%;
-  height: auto;
-  min-height: 180px;
-  max-height: 82vh;
   margin: 0 auto;
-  background: #000;
-  border-radius: var(--vp-radius);
+  background: var(--vp-frame);
+  border-radius: 14px;
   overflow: hidden;
   display: flex;
-  justify-content: center;
   align-items: center;
+  justify-content: center;
+  isolation: isolate;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Extra large center play icon */
-.vp-icon-giant {
-  width: 80px;
-  height: 80px;
-}
+.vp-container:fullscreen { border-radius: 0; max-height: none; }
+.vp-container:fullscreen .vp-video { max-height: 100vh; height: 100vh; }
 
-/* Larger control icons (play/pause, mute, fullscreen) */
-.vp-icon-bigger {
-  width: 32px;
-  height: 32px;
-}
-
-/* Optional: scale the clickable button area slightly */
-.vp-btn-large {
-  width: 54px;
-  height: 54px;
-}
-
-
-/* video fits container */
+/* The frame itself. aspect-ratio keeps a sensible box before metadata
+   arrives, so the feed doesn't jump when the first frame decodes. */
 .vp-video {
   display: block;
-  max-width: 100%;
-  max-height: 82vh;
   width: 100%;
   height: auto;
+  max-height: inherit;
+  aspect-ratio: 16 / 9;
   object-fit: contain;
-  border-radius: 2px;
+  background: var(--vp-frame);
+  cursor: pointer;
 }
+.vp-container.is-portrait .vp-video { aspect-ratio: 4 / 5; }
 
-
-/* center big play button */
+/* ── Centre play ─────────────────────────────────────────────────── */
 .vp-center-btn {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: 50%; top: 50%;
   transform: translate(-50%, -50%);
-  border: none;
-  background: rgba(0,0,0,0.45);
-  color: white;
-  width: 68px;
-  height: 68px;
+  width: 68px; height: 68px;
+  border: 1px solid rgba(255, 255, 255, .22);
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 40;
+  background: color-mix(in srgb, var(--vp-primary) 22%, rgba(8, 11, 20, .62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fff;
+  display: grid; place-items: center;
   cursor: pointer;
-  transition: transform 180ms ease, opacity 180ms ease;
-  box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+  z-index: 6;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .5);
+  transition: transform .18s cubic-bezier(.22, 1, .36, 1), background .18s;
+  animation: vp-pop .22s cubic-bezier(.22, 1, .36, 1);
 }
-.vp-center-btn:hover { transform: translate(-50%, -50%) scale(1.03); }
-.vp-center-btn.hidden { opacity: 0; pointer-events: none; transform: translate(-50%,-50%) scale(0.95); }
+.vp-center-btn:hover { transform: translate(-50%, -50%) scale(1.07); background: color-mix(in srgb, var(--vp-primary) 38%, rgba(8, 11, 20, .72)); }
+.vp-center-btn:active { transform: translate(-50%, -50%) scale(.94); }
+.vp-center-icon { width: 34px; height: 34px; margin-left: 3px; }
 
-/* center icon */
-.vp-center-icon { width: 28px; height: 28px; color: white; }
+@keyframes vp-pop {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.82); }
+  to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
 
-/* controls container */
-.vp-controls {
+/* ── Double-tap skip feedback ───────────────────────────────────── */
+.vp-seek-hint {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  border-radius: 10px;
-  background-color: var(--glassy-white);
-  backdrop-filter: blur(30px);
-  align-items: center;
-  gap: var(--vp-gap);
-  z-index: 1001; /* must be higher than overlays (like captions) but lower than modals if any) */
-  pointer-events: auto;
-  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, var(--vp-bg) 60%);
-  transition: transform 160ms ease, opacity 160ms ease;
-  transform: translateY(0);
-}
-
-.vp-controls.hidden { opacity: 0; transform: translateY(10px); pointer-events: none; }
-.vp-controls.visible { opacity: 1; pointer-events: auto; }
-.vp-bottom{
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-}
-.vp-progress-wrapper{
-  width: 93%;
-}
-.vp-left, .vp-center, .vp-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.vp-left { min-width: 160px; margin-right: 8px; }
-.vp-center { flex: 1; position: relative; align-items: center; width: 100% }
-.vp-right { margin-left: 8px; align-items: center; }
-
-/* small buttons */
-.vp-btn {
-  background: rgba(255,255,255,0.06);
-  border: none;
-  color: white;
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   display: grid;
   place-items: center;
-  cursor: pointer;
-  transition: background 120ms ease, transform 120ms ease;
+  gap: 2px;
+  width: 78px; height: 78px;
+  border-radius: 50%;
+  background: rgba(8, 11, 20, .62);
+  color: #fff;
+  font: 700 11px/1 var(--pro-font, Inter, sans-serif);
+  z-index: 7;
+  pointer-events: none;
+  animation: vp-fade-out .42s ease forwards;
 }
-.vp-btn:hover { background: rgba(255,255,255,0.12); transform: translateY(-1px); }
-.vp-icon { width: 18px; height: 18px; }
-
-/* time */
-.vp-time { color: rgba(255,255,255,0.9); font-family: var(--vp-font); font-size: 12px; }
-
-/* YouTube-style horizontal volume slider */
-.vp-volume-container {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  position: relative;
+.vp-seek-hint--back { left: 7%; }
+.vp-seek-hint--forward { right: 7%; }
+@keyframes vp-fade-out {
+  0%   { opacity: 0; transform: translateY(-50%) scale(.8); }
+  35%  { opacity: 1; transform: translateY(-50%) scale(1); }
+  100% { opacity: 0; transform: translateY(-50%) scale(1.06); }
 }
 
-.vp-volume-slider-container {
-  width: 0rem;
-  height: 6rem;
-  overflow: hidden;
-  transition: width 200ms ease, opacity 200ms ease;
-  opacity: 0;
-  display: flex;
-  align-items: center;
+/* ── Controls ───────────────────────────────────────────────────── */
+.vp-controls {
   position: absolute;
-  bottom: 1rem;}
-
-.vp-volume-slider-container.visible {
-  width: 40px;
-  opacity: 1;
+  left: 0; right: 0; bottom: 0;
+  padding: 26px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--vp-scrim);
+  z-index: 8;
+  transition: opacity .2s ease, transform .2s ease;
 }
+.vp-controls.hidden { opacity: 0; transform: translateY(8px); pointer-events: none; }
+.vp-controls.visible { opacity: 1; transform: none; }
 
-/* Horizontal volume range (YouTube style) */
-.vp-volume-range-vertical {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 70px;
+/* ── Scrub bar ──────────────────────────────────────────────────── */
+/* A real range input sits transparently on top of three painted layers,
+   so dragging works everywhere while the bar can still be styled. */
+.vp-scrub {
+  position: relative;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+}
+.vp-scrub-track {
+  position: absolute;
+  left: 4px; right: 4px;
   height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--vp-primary) 0%, var(--vp-primary) var(--vol, 80%), rgba(255,255,255,0.3) var(--vol, 80%), rgba(255,255,255,0.3) 100%);
-  cursor: pointer;
-  outline: none;
-  margin-left: -1.2rem ;
-  
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .22);
+  overflow: hidden;
+  transition: height .15s ease;
+  pointer-events: none;
 }
-
-.vp-volume-range-vertical::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: white;
-  cursor: pointer;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-  transition: transform 0.1s ease;
+.vp-scrub-buffered,
+.vp-scrub-played {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
 }
+.vp-scrub-buffered { background: rgba(255, 255, 255, .34); }
+.vp-scrub-played { background: var(--vp-primary); }
 
-.vp-volume-range-vertical::-webkit-slider-thumb:hover {
-  transform: scale(1.2);
-}
+.vp-scrub:hover .vp-scrub-track { height: 6px; }
 
-.vp-volume-range-vertical::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: white;
-  cursor: pointer;
-  border: none;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.3);
-}
-
-/* progress range */
 .vp-range {
+  position: relative;
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.12);
+  height: 22px;
+  margin: 0;
+  background: transparent;
   outline: none;
-  margin: 0 10px;
+  cursor: pointer;
   z-index: 2;
 }
-
-/* progress thumb */
+.vp-range::-webkit-slider-runnable-track { height: 22px; background: transparent; }
+.vp-range::-moz-range-track { height: 22px; background: transparent; }
 .vp-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  appearance: none;
-  width: 12px; height: 12px;
+  width: 13px; height: 13px;
+  margin-top: 0;
   border-radius: 50%;
-  background: var(--primary);
-  box-shadow: 0 0 0 4px rgba(0,0,0,0.2);
+  background: #fff;
+  border: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35), 0 2px 6px rgba(0, 0, 0, .45);
+  opacity: 0;
+  transition: opacity .15s ease, transform .15s ease;
 }
 .vp-range::-moz-range-thumb {
-  width: 12px; height: 12px; border-radius: 50%; background: var(--primary);
+  width: 13px; height: 13px;
+  border: none; border-radius: 50%;
+  background: #fff;
+  opacity: 0;
+  transition: opacity .15s ease;
 }
+.vp-scrub:hover .vp-range::-webkit-slider-thumb,
+.vp-range:focus-visible::-webkit-slider-thumb { opacity: 1; }
+.vp-scrub:hover .vp-range::-moz-range-thumb { opacity: 1; }
+.vp-range:active::-webkit-slider-thumb { transform: scale(1.2); opacity: 1; }
 
-/* buffer bar under the range (use pseudo layering) */
-.vp-buffer {
-  position: absolute;
-  left: 10px; right: 10px; height: 6px; bottom: 12px;
-  background: rgba(255,255,255,0.06);
-  border-radius: 999px;
-  pointer-events: none;
-  z-index: 1;
-}
-.vp-range { position: relative; z-index: 3; }
-
-/* volume range */
-.vp-volume {
-  width: 80px;
-  height: 6px;
-  border-radius: 999px;
-  appearance: none;
-  -webkit-appearance: none;
-
-  /* filled vs unfilled track */
-  background: linear-gradient(
-    to right,
-    var(--primary) 0%,
-    var(--primary) var(--vol),
-    rgba(255,255,255,0.15) var(--vol),
-    rgba(255,255,255,0.15) 100%
-  );
-
-  cursor: pointer;
-}
-
-.vp-volume {
-  width: 80px;
-  height: 6px;
-  border-radius: 999px;
-
-  appearance: none;
-  -webkit-appearance: none;
-
-  background: transparent; /* important */
-  cursor: pointer;
-}
-.vp-volume::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 999px;
-
-  background: linear-gradient(
-    to right,
-    var(--primary) 0%,
-    var(--primary) var(--vol, 50%),
-    rgba(255, 255, 255, 0.2) var(--vol, 50%),
-    rgba(255, 255, 255, 0.2) 100%
-  );
-}
-.vp-volume::-moz-range-track {
-  height: 6px;
-  border-radius: 999px;
-
-  background: linear-gradient(
-    to right,
-    var(--primary) 0%,
-    var(--primary) var(--vol, 50%),
-    rgba(255, 255, 255, 0.2) var(--vol, 50%),
-    rgba(255, 255, 255, 0.2) 100%
-  );
-}
-.vp-volume::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--primary);
-  border: none;
-  margin-top: -3px; /* centers thumb on track */
-}
-
-.vp-volume::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--primary);
-  border: none;
-}
-
-
-
-.vp-loading-overlay {
-  position: absolute;
-  inset: 0;
+/* ── Bottom row ─────────────────────────────────────────────────── */
+.vp-bottom {
   display: flex;
-  justify-content: center;
   align-items: center;
-  background: rgba(0,0,0,0.3);
-  z-index: 30;
-}
-
-.vp-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid rgba(255,255,255,0.3);
-  border-top-color: #1f6feb;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* tweak for mobile small screens */
-@media (max-width: 640px) {
-  .vp-left { min-width: 120px; }
-  .vp-volume { display: none; }
-  .vp-time { font-size: 11px; }
-  .vp-center-icon { width: 22px; height: 22px; }
-  .vp-center-btn { width: 56px; height: 56px; }
-  
-  /* Show volume slider on mobile */
-  .vp-volume-slider-container {
-    width: 60px;
-  }
-  .vp-volume-range-vertical {
-    width: 55px;
-    height: 5px;
-  }
-  .vp-volume-range-vertical::-webkit-slider-thumb {
-    width: 14px;
-    height: 14px;
-  }
-}
-
-/* ============================================
-   MOBILE PORTRAIT OPTIMIZATIONS (TikTok/Reels style)
-   ============================================ */
-
-/* Container styles for mobile portrait */
-.vp-container.vp-mobile-portrait {
-  max-height: 100vh;
-  height: 100vh;
-  width: 100%;
-  border-radius: 0;
-  margin: 0;
-  padding: 0;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 9999;
-}
-
-/* Video element for portrait mode - fills screen like TikTok/Reels */
-.vp-video-portrait {
-  width: 100% !important;
-  height: 100% !important;
-  object-fit: cover !important;
-  border-radius: 0;
-}
-
-/* Mobile portrait controls - ensure they're always visible */
-.vp-container.vp-mobile-portrait .vp-controls {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  padding: 12px 16px 20px; /* Extra bottom padding for safe area */
-  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.7) 30%, rgba(0,0,0,0.85) 100%);
-  border-radius: 0;
-  transform: translateY(0);
-  opacity: 1;
-  pointer-events: auto;
-  z-index: 100;
-}
-
-/* Always show controls in mobile portrait */
-.vp-container.vp-mobile-portrait .vp-controls.hidden {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-
-/* Bottom bar in mobile portrait - use flexbox for better spacing */
-.vp-container.vp-mobile-portrait .vp-bottom {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
+  gap: 6px;
   width: 100%;
-  gap: 8px;
 }
+.vp-left, .vp-right { display: flex; align-items: center; gap: 2px; }
 
-/* Left controls in mobile portrait - smaller and more compact */
-.vp-container.vp-mobile-portrait .vp-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: auto;
-  margin-right: 4px;
+.vp-btn {
+  flex-shrink: 0;
+  width: 40px; height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #fff;
+  display: grid; place-items: center;
+  cursor: pointer;
+  transition: background .15s ease, transform .12s ease;
 }
+.vp-btn:hover { background: var(--vp-chip); }
+.vp-btn:active { transform: scale(.9); }
+.vp-btn.is-on { background: var(--vp-chip-hover); }
+.vp-btn:focus-visible { outline: 2px solid var(--vp-primary); outline-offset: 1px; }
+.vp-icon { width: 20px; height: 20px; }
+.vp-icon-lg { width: 24px; height: 24px; }
 
-/* Right controls in mobile portrait - compact */
-.vp-container.vp-mobile-portrait .vp-right {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.vp-time {
+  display: flex; align-items: center; gap: 4px;
   margin-left: 4px;
-}
-
-/* Compact time display for mobile portrait */
-.vp-container.vp-mobile-portrait .vp-time {
-  font-size: 12px;
-  color: rgba(255,255,255,0.9);
+  color: #fff;
+  font: 600 12.5px/1 var(--pro-font, Inter, sans-serif);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.vp-time-sep, .vp-time-total { color: rgba(255, 255, 255, .62); font-weight: 500; }
 
-/* Larger touch targets for buttons in mobile portrait */
-.vp-container.vp-mobile-portrait .vp-btn-large {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* ── Volume: reveals on hover of the group ──────────────────────── */
+.vp-volume-container { display: flex; align-items: center; }
+.vp-volume {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0;
+  height: 4px;
+  margin: 0;
+  border-radius: 999px;
+  opacity: 0;
+  background: linear-gradient(to right,
+    #fff 0%, #fff var(--vol, 80%),
+    rgba(255, 255, 255, .28) var(--vol, 80%), rgba(255, 255, 255, .28) 100%);
+  cursor: pointer;
+  outline: none;
+  transition: width .2s cubic-bezier(.22, 1, .36, 1), opacity .18s ease, margin .2s;
+}
+.vp-volume-container:hover .vp-volume,
+.vp-volume:focus-visible { width: 66px; opacity: 1; margin: 0 8px 0 2px; }
+.vp-volume::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px; height: 12px;
+  border: none; border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+  cursor: pointer;
+}
+.vp-volume::-moz-range-thumb {
+  width: 12px; height: 12px;
+  border: none; border-radius: 50%;
+  background: #fff;
 }
 
-.vp-container.vp-mobile-portrait .vp-icon-bigger {
-  width: 28px;
-  height: 28px;
-}
-
-/* Hide volume slider in mobile portrait to save space */
-.vp-container.vp-mobile-portrait .vp-volume {
-  display: none;
-}
-
-/* Progress bar wrapper - full width in mobile portrait */
-.vp-container.vp-mobile-portrait .vp-progress-wrapper {
-  width: 100%;
-  margin-bottom: 8px;
-}
-
-/* Center play button - larger for mobile portrait */
-.vp-container.vp-mobile-portrait .vp-center-btn {
-  width: 72px;
-  height: 72px;
-}
-
-.vp-container.vp-mobile-portrait .vp-center-icon {
-  width: 32px;
-  height: 32px;
-}
-
-/* Loading spinner - centered in mobile portrait */
-.vp-container.vp-mobile-portrait .vp-loading-overlay {
+/* ── Speed menu ─────────────────────────────────────────────────── */
+.vp-menu-wrap { position: relative; }
+.vp-menu {
   position: absolute;
-  inset: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: rgba(0,0,0,0.4);
-  z-index: 50;
+  right: 0; bottom: calc(100% + 8px);
+  min-width: 128px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(12, 16, 26, .94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .55);
+  z-index: 20;
+  animation: vp-menu-in .16s ease;
+}
+@keyframes vp-menu-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.vp-menu-title {
+  margin: 2px 8px 6px;
+  font: 700 10px/1 var(--pro-font, Inter, sans-serif);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .5);
+}
+.vp-menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #e8ebf5;
+  font: 500 13px/1 var(--pro-font, Inter, sans-serif);
+  text-align: left;
+  cursor: pointer;
+  transition: background .12s;
+}
+.vp-menu-item:hover { background: rgba(255, 255, 255, .09); }
+.vp-menu-item.is-active { background: var(--vp-primary); color: #fff; font-weight: 600; }
+
+/* ── Loading / error / handed-off ───────────────────────────────── */
+.vp-loading-overlay {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--vp-frame) 60%, transparent);
+  z-index: 5;
+}
+.vp-spinner {
+  width: 38px; height: 38px;
+  border: 3px solid rgba(255, 255, 255, .22);
+  border-top-color: var(--vp-primary);
+  border-radius: 50%;
+  animation: vp-spin .8s linear infinite;
+}
+@keyframes vp-spin { to { transform: rotate(360deg); } }
+
+.vp-error {
+  position: absolute; inset: 0;
+  display: grid; place-content: center; gap: 12px; justify-items: center;
+  padding: 20px;
+  text-align: center;
+  background: var(--vp-frame);
+  color: #cbd5e1;
+  font: 500 13.5px/1.5 var(--pro-font, Inter, sans-serif);
+  z-index: 9;
+}
+.vp-error button {
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  font: 600 13px/1 var(--pro-font, Inter, sans-serif);
+  cursor: pointer;
+}
+.vp-error button:hover { background: rgba(255, 255, 255, .1); }
+
+/* Shown in the post while the mini player holds this video. */
+.vp-handoff {
+  position: absolute; inset: 0;
+  display: grid; place-content: center; gap: 8px; justify-items: center;
+  background: color-mix(in srgb, var(--vp-frame) 92%, transparent);
+  color: #cbd5e1;
+  font: 600 12.5px/1.4 var(--pro-font, Inter, sans-serif);
+  letter-spacing: .01em;
+  z-index: 9;
+}
+.vp-handoff svg { color: var(--vp-primary); }
+.vp-container.is-handed-off .vp-controls,
+.vp-container.is-handed-off .vp-center-btn { display: none; }
+
+/* ── Narrower viewports ─────────────────────────────────────────────
+   The control row has to survive from a 320px phone to a 4K monitor, so
+   it steps down in three stages rather than collapsing all at once. */
+@media (max-width: 900px) {
+  .vp-time-total, .vp-time-sep { display: none; } /* elapsed is enough */
 }
 
-/* Media query for very narrow screens (small phones) */
+@media (max-width: 640px) {
+  .vp-container { border-radius: 12px; }
+  .vp-controls { padding: 22px 6px 6px; }
+  .vp-btn { width: 38px; height: 38px; }
+  .vp-icon { width: 19px; height: 19px; }
+  .vp-icon-lg { width: 22px; height: 22px; }
+  .vp-time { font-size: 11.5px; margin-left: 2px; }
+  .vp-center-btn { width: 60px; height: 60px; }
+  .vp-center-icon { width: 29px; height: 29px; }
+  .vp-seek-hint { width: 66px; height: 66px; }
+  .vp-menu { min-width: 116px; }
+  /* A taller scrub strip: a 4px bar is hard to hit with a thumb. */
+  .vp-scrub { height: 26px; }
+  .vp-range { height: 26px; }
+  .vp-range::-webkit-slider-runnable-track { height: 26px; }
+  .vp-scrub-track { height: 5px; }
+}
+
+/* Touch devices have no hover, so a hover-reveal volume slider can never
+   be opened — the mute button carries it and the hardware keys do the rest.
+   Keyed to the input type, not the width, so a small laptop keeps its slider
+   and a large tablet doesn't get a dead control. */
+@media (hover: none) {
+  .vp-volume { display: none; }
+  .vp-volume-container:hover .vp-volume { width: 0; opacity: 0; margin: 0; }
+}
+
+/* Very small phones: drop the speed menu, keep play / mute / time / full. */
 @media (max-width: 380px) {
-  .vp-container.vp-mobile-portrait .vp-controls {
-    padding: 10px 12px 16px;
-  }
-  
-  .vp-container.vp-mobile-portrait .vp-btn-large {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-  }
-  
-  .vp-container.vp-mobile-portrait .vp-icon-bigger {
-    width: 24px;
-    height: 24px;
-  }
-  
-  .vp-container.vp-mobile-portrait .vp-time {
-    font-size: 11px;
-  }
+  .vp-controls { padding: 20px 4px 5px; }
+  .vp-btn { width: 35px; height: 35px; }
+  .vp-icon { width: 18px; height: 18px; }
+  .vp-menu-wrap { display: none; }
+  .vp-time { font-size: 11px; }
+  .vp-center-btn { width: 54px; height: 54px; }
+  .vp-center-icon { width: 26px; height: 26px; }
 }
 
-/* Handle very tall/narrow videos in portrait mode */
-@media (min-aspect-ratio: 9/16) {
-  .vp-container.vp-mobile-portrait .vp-video-portrait {
-    object-fit: cover !important;
-    width: 100%;
-    height: 100%;
-  }
+/* Landscape phone: the frame should use the height it has. */
+@media (max-height: 460px) and (orientation: landscape) {
+  .vp-container { max-height: 100vh; }
+  .vp-video { max-height: 100vh; aspect-ratio: auto; height: 100vh; }
+  .vp-controls { padding: 16px 8px 4px; }
+  .vp-center-btn { width: 48px; height: 48px; }
+  .vp-center-icon { width: 23px; height: 23px; }
+}
+
+/* Wide monitors: a little more breathing room, and a wider scrub target. */
+@media (min-width: 1280px) {
+  .vp-controls { padding: 30px 14px 10px; }
+  .vp-scrub { padding: 0 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp-center-btn, .vp-controls, .vp-menu, .vp-seek-hint, .vp-volume { animation: none; transition: none; }
 }

@@ -1,45 +1,73 @@
-// SkeletonUserCard.jsx
+// SkeletonUserCard.jsx — mirrors the .pc2 person card (styles/pro.css) so the
+// grid does not reflow when the real cards arrive.
 import React from "react";
+
+const Bar = ({ w, h = 12, r = 6, style }) => (
+  <div
+    style={{
+      width: w, height: h, borderRadius: r,
+      background: "var(--pro-hover)", ...style,
+    }}
+  />
+);
 
 export default function SkeletonUserCard() {
   return (
-    <div className="p-5 w-full border border-[var(--pro-border)] rounded-xl bg-[var(--pro-surface)] animate-pulse flex flex-col justify-between min-h-[220px] overflow-hidden">
-
-      {/* TOP SECTION */}
-      <div className="flex flex-col md:flex-row gap-4 items-center md:items-start w-full">
-
-        {/* Avatar */}
-        <div className="flex-shrink-0 mx-auto md:mx-0">
-          <div className="w-20 h-20 rounded-full bg-[var(--pro-hover)] shadow" />
-        </div>
-
-        {/* Text content */}
-        <div className="flex-1 flex flex-col items-center md:items-start text-center md:text-left w-full">
-
-          {/* Name */}
-          <div className="h-4 bg-[var(--pro-hover)] rounded w-40 mb-2" />
-
-          {/* Username */}
-          <div className="h-3 bg-[var(--pro-hover)] rounded w-28 mb-3" />
-
-          {/* Pills */}
-          <div className="flex flex-wrap justify-center md:justify-start gap-2 mb-3 w-full">
-            <div className="h-4 w-20 bg-[var(--pro-hover)] rounded-md" />
-            <div className="h-4 w-24 bg-[var(--pro-hover)] rounded-md" />
-          </div>
-
-          {/* Bio */}
-          <div className="w-full space-y-2">
-            <div className="h-3 bg-[var(--pro-hover)] rounded w-full" />
-            <div className="h-3 bg-[var(--pro-hover)] rounded w-4/5" />
-          </div>
+    <div
+      className="animate-pulse"
+      aria-hidden="true"
+      style={{
+        display: "flex", flexDirection: "column",
+        padding: "20px 18px 18px",
+        minHeight: 248,
+        background: "var(--pro-surface)",
+        border: "1px solid var(--pro-border)",
+        borderRadius: 16,
+        boxShadow: "var(--pro-shadow)",
+        overflow: "hidden",
+      }}
+    >
+      {/* identity */}
+      <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
+        <div
+          style={{
+            width: 60, height: 60, borderRadius: "50%", flexShrink: 0,
+            background: "var(--pro-hover)",
+            boxShadow: "0 0 0 2px var(--pro-surface) inset",
+          }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Bar w="62%" h={14} />
+          <Bar w="42%" h={10} style={{ marginTop: 8 }} />
         </div>
       </div>
 
-      {/* BOTTOM ACTIONS */}
-      <div className="mt-4 pt-4 border-t border-gray-100 flex gap-2 w-full">
-        <div className="flex-1 h-9 bg-[var(--pro-hover)] rounded-lg" />
-        <div className="flex-1 h-9 bg-[var(--pro-hover)] rounded-lg" />
+      {/* bio */}
+      <div style={{ marginTop: 16 }}>
+        <Bar w="100%" h={10} />
+        <Bar w="78%" h={10} style={{ marginTop: 8 }} />
+      </div>
+
+      {/* chips */}
+      <div style={{ marginTop: 15, display: "flex", gap: 6 }}>
+        <Bar w={86} h={23} r={7} />
+        <Bar w={66} h={23} r={7} />
+      </div>
+
+      {/* footer stat */}
+      <div
+        style={{
+          marginTop: "auto", paddingTop: 13,
+          borderTop: "1px solid var(--pro-border)",
+        }}
+      >
+        <Bar w={96} h={11} />
+      </div>
+
+      {/* actions */}
+      <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
+        <Bar w="100%" h={38} r={10} style={{ flex: 1 }} />
+        <Bar w="100%" h={38} r={10} style={{ flex: 1 }} />
       </div>
     </div>
   );

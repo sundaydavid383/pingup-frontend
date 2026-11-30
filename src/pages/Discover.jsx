@@ -1,45 +1,47 @@
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import axios from "axios";
-import { Users, Search, X, RefreshCw } from "lucide-react";
+import { Users, Search, X, RefreshCw, Undo2, SearchX } from "lucide-react";
 import { useScrollMemory } from "../utils/pageCache";
 import UserCard from "../component/UserCard";
 import InfiniteScrollTrigger from "../component/InfiniteScrollTrigger";
-import { useAuth } from "../context/AuthContext";
 import SkeletonUserCard from "../component/skeleton/SkeletonUserCard";
 
-const DISCOVER_DATA_KEY       = "discover_cached_data";
-const DISCOVER_TIMESTAMP_KEY  = "discover_cached_timestamp";
-// Relationship state (isFollowing, connectionStatus) is volatile — cache it
-// for only 60 seconds so stale buttons don't linger after actions.
-// Coming back within this time shows the same people in the same order;
-// the refresh button always loads a fresh set.
+const DISCOVER_DATA_KEY = "discover_cached_data";
+const DISCOVER_TIMESTAMP_KEY = "discover_cached_timestamp";
 const CACHE_TTL = 10 * 60 * 1000;
+const PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE = 320;
 
 export default function Discover() {
   const BASE = (import.meta.env.VITE_SERVER || "").replace(/\/$/, "");
-  const { user } = useAuth();
 
-  const [input,            setInput]            = useState("");
-  const [users,            setUsers]            = useState([]);
-  const [hasMore,          setHasMore]          = useState(true);
-  const [loadingInitial,   setLoadingInitial]   = useState(false);
-  const [loadingMore,      setLoadingMore]      = useState(false);
-  const [fetchError,       setFetchError]       = useState(false);
-  const [error,            setError]            = useState("");
-  const [isRefreshing,     setIsRefreshing]     = useState(false);
+  const [input, setInput] = useState("");
+  const [query, setQuery] = useState("");        // the debounced, committed term
+  const [users, setUsers] = useState([]);
+  const [total, setTotal] = useState(null);      // server count, when searching
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingInitial, setLoadingInitial] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState("");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [undo, setUndo] = useState(null);        // a dismissal that can be taken back
 
-  const pageRef      = useRef(1);
-  // isFetching ref prevents double-fetches from React strict mode / fast nav
-  const isFetching   = useRef(false);
-  // isSearchMode: true when user is actively searching/filtering
-  const isSearchMode = useRef(false);
-  const seedRef = useRef(String(Date.now())); 
+  const pageRef = useRef(1);
+  const isFetching = useRef(false);
+  const seedRef = useRef(String(Date.now()));
+  const searchRef = useRef(null);
+  // Every request carries a sequence number; a slow reply from an older
+  // keystroke must never overwrite the newest results.
+  const seqRef = useRef(0);
+  const abortRef = useRef(null);
+  const undoTimerRef = useRef(null);
 
-  const readToken    = () => localStorage.getItem("token");
-  const authHeaders  = () => {
-    const t = readToken();
+  const searching = query.trim().length > 0;
+
+  const authHeaders = useCallback(() => {
+    const t = localStorage.getItem("token");
     return t ? { Authorization: `Bearer ${t}` } : {};
-  };
+  }, []);
 
   const normalizeArray = (data) => {
     if (!data) return [];
@@ -47,23 +49,22 @@ export default function Discover() {
     return data.suggestions || data.users || data.results || data.data || [];
   };
 
-  // ── Cache helpers ─────────────────────────────────────────────────────────
-  const writeCache = (data) => {
+  /* ── Session cache: coming back shows the same people in the same order ── */
+  const writeCache = useCallback((data) => {
     try {
-      sessionStorage.setItem(DISCOVER_DATA_KEY,      JSON.stringify(data));
+      sessionStorage.setItem(DISCOVER_DATA_KEY, JSON.stringify(data));
       sessionStorage.setItem(DISCOVER_TIMESTAMP_KEY, String(Date.now()));
-    } catch (_) { /* storage full — ignore */ }
-  };
+    } catch { /* storage full */ }
+  }, []);
 
   const readCache = () => {
     try {
-      const raw  = sessionStorage.getItem(DISCOVER_DATA_KEY);
+      const raw = sessionStorage.getItem(DISCOVER_DATA_KEY);
       const time = sessionStorage.getItem(DISCOVER_TIMESTAMP_KEY);
       if (!raw || !time) return null;
-      // Relationship state is volatile — short TTL
       if (Date.now() - parseInt(time, 10) > CACHE_TTL) return null;
       return JSON.parse(raw);
-    } catch (_) { return null; }
+    } catch { return null; }
   };
 
   const clearCache = () => {
@@ -71,191 +72,242 @@ export default function Discover() {
     sessionStorage.removeItem(DISCOVER_TIMESTAMP_KEY);
   };
 
-  // ── Fetch suggestions (non-search mode) ──────────────────────────────────
+  /* ── Suggestions ────────────────────────────────────────────────── */
   const fetchSuggestions = useCallback(async (forceRefresh = false) => {
     if (isFetching.current) return;
 
-    // Try cache first (only on first page load, not on forced refresh)
     if (!forceRefresh) {
       const cached = readCache();
-      if (cached && cached.length > 0) {
+      if (cached?.length) {
         setUsers(cached);
+        setTotal(null);
         setLoadingInitial(false);
-        pageRef.current = Math.ceil(cached.length / 20);
+        pageRef.current = Math.max(1, Math.ceil(cached.length / PAGE_SIZE));
         setHasMore(true);
         return;
       }
     }
 
+    const seq = ++seqRef.current;
     isFetching.current = true;
     setLoadingInitial(true);
-    setFetchError(false);
     setError("");
 
     try {
-      const res     = await axios.get(`${BASE}/api/user/suggestions`, {
+      const res = await axios.get(`${BASE}/api/user/suggestions`, {
         headers: authHeaders(),
-        params:  { page: 1, limit: 20, seed: seedRef.current},
+        params: { page: 1, limit: PAGE_SIZE, seed: seedRef.current },
       });
+      if (seq !== seqRef.current) return;
       const fetched = normalizeArray(res.data);
       setUsers(fetched);
+      setTotal(null);
       writeCache(fetched);
-      setHasMore(fetched.length === 20);
+      setHasMore(fetched.length === PAGE_SIZE);
       pageRef.current = 1;
-    } catch (err) {
-      setError("Failed to load suggested users.");
-      setFetchError(true);
+    } catch {
+      if (seq === seqRef.current) setError("We couldn't load suggestions.");
     } finally {
-      setLoadingInitial(false);
+      if (seq === seqRef.current) setLoadingInitial(false);
       isFetching.current = false;
     }
-  }, [BASE]);
+  }, [BASE, authHeaders, writeCache]);
 
-  // ── Search ────────────────────────────────────────────────────────────────
-  const searchUsers = useCallback(async (isNewSearch = false) => {
-    if (isFetching.current) return;
+  /* ── Search ─────────────────────────────────────────────────────── */
+  const runSearch = useCallback(async (term, { append = false } = {}) => {
+    const page = append ? pageRef.current : 1;
+    const seq = ++seqRef.current;
 
-    const currentPage = isNewSearch ? 1 : pageRef.current;
-
-    if (isNewSearch) {
-      pageRef.current = 1;
-      setHasMore(true);
-      setUsers([]);
-    }
-
-    const params = new URLSearchParams({
-      q:     input,
-      page:  currentPage,
-      limit: 20,
-    });
+    // Drop the previous request outright — its answer is already irrelevant.
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
 
     isFetching.current = true;
-    if (currentPage === 1) setLoadingInitial(true);
-    else                   setLoadingMore(true);
+    if (append) setLoadingMore(true);
+    else { setLoadingInitial(true); setError(""); }
 
     try {
-      const res     = await axios.get(`${BASE}/api/user/search?${params}`, {
+      const res = await axios.get(`${BASE}/api/user/search`, {
         headers: authHeaders(),
+        params: { q: term, page, limit: PAGE_SIZE },
+        signal: controller.signal,
       });
+      if (seq !== seqRef.current) return;
       const fetched = normalizeArray(res.data);
-      if (currentPage === 1) setUsers(fetched);
-      else                   setUsers((prev) => [...prev, ...fetched]);
-      setHasMore(fetched.length > 0);
-      if (fetched.length > 0) {
-        pageRef.current = currentPage + 1;
-      }
-    } catch (_) {
-      setFetchError(true);
+      setUsers((prev) => {
+        if (!append) return fetched;
+        const seen = new Set(prev.map((u) => String(u._id)));
+        return [...prev, ...fetched.filter((u) => !seen.has(String(u._id)))];
+      });
+      setTotal(typeof res.data?.total === "number" ? res.data.total : null);
+      setHasMore(fetched.length === PAGE_SIZE);
+      pageRef.current = page + 1;
+    } catch (err) {
+      if (axios.isCancel(err) || err.name === "CanceledError") return;
+      if (seq === seqRef.current) setError("We couldn't run that search.");
     } finally {
-      setLoadingInitial(false);
-      setLoadingMore(false);
+      if (seq === seqRef.current) { setLoadingInitial(false); setLoadingMore(false); }
       isFetching.current = false;
     }
-  }, [BASE, input]);
+  }, [BASE, authHeaders]);
 
-  const applySearch = () => {
-    isSearchMode.current = true;
-    searchUsers(true);
-  };
+  /* Typing searches on its own — no Enter required. An empty box falls
+     straight back to suggestions. */
+  useEffect(() => {
+    const term = input.trim();
+    const timer = setTimeout(() => setQuery(term), SEARCH_DEBOUNCE);
+    return () => clearTimeout(timer);
+  }, [input]);
 
-  // ── Infinite scroll load-more ─────────────────────────────────────────────
+  useEffect(() => {
+    const term = query.trim();
+    if (!term) {
+      isFetching.current = false;
+      fetchSuggestions(false);
+      return;
+    }
+    if (term.length < 2) return; // one letter matches half the directory
+    isFetching.current = false;
+    pageRef.current = 1;
+    runSearch(term);
+  }, [query, fetchSuggestions, runSearch]);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    clearTimeout(undoTimerRef.current);
+  }, []);
+
+  /* ── Load more ──────────────────────────────────────────────────── */
   const fetchMore = useCallback(async () => {
     if (!hasMore || loadingMore || loadingInitial || isFetching.current) return;
 
-    if (isSearchMode.current) {
-      await searchUsers(false);
+    if (searching) {
+      await runSearch(query.trim(), { append: true });
       return;
     }
 
+    const seq = ++seqRef.current;
     isFetching.current = true;
     setLoadingMore(true);
     try {
       const nextPage = pageRef.current + 1;
-      const res      = await axios.get(`${BASE}/api/user/suggestions`, {
+      const res = await axios.get(`${BASE}/api/user/suggestions`, {
         headers: authHeaders(),
-        params:  { page: nextPage, limit: 20, seed: seedRef.current },
+        params: { page: nextPage, limit: PAGE_SIZE, seed: seedRef.current },
       });
+      if (seq !== seqRef.current) return;
       const more = normalizeArray(res.data);
-      if (more.length === 0) {
-        setHasMore(false);
-        return;
-      }
+      if (!more.length) { setHasMore(false); return; }
       setUsers((prev) => {
-        const seenIds = new Set(prev.map((u) => String(u._id)));
-        const newOnes = more.filter((u) => !seenIds.has(String(u._id)));
-        const updated = [...prev, ...newOnes];
-        writeCache(updated);
-        return updated;
+        const seen = new Set(prev.map((u) => String(u._id)));
+        const next = [...prev, ...more.filter((u) => !seen.has(String(u._id)))];
+        writeCache(next);
+        return next;
       });
       pageRef.current = nextPage;
-      setHasMore(more.length === 20);
-    } catch (_) {
-      setFetchError(true);
+      setHasMore(more.length === PAGE_SIZE);
+    } catch {
+      if (seq === seqRef.current) setError("We couldn't load more people.");
     } finally {
-      setLoadingMore(false);
+      if (seq === seqRef.current) setLoadingMore(false);
       isFetching.current = false;
     }
-  }, [hasMore, loadingMore, loadingInitial, BASE, searchUsers]);
+  }, [hasMore, loadingMore, loadingInitial, searching, query, runSearch, BASE, authHeaders, writeCache]);
 
-  // Return to the same spot in the list (restored once the cards are drawn).
-  const { resetScroll } = useScrollMemory("discover", { ready: !loadingInitial && users.length > 0 });
+  const { resetScroll } = useScrollMemory("discover", {
+    ready: !loadingInitial && users.length > 0,
+  });
 
-  // ── Initial load ──────────────────────────────────────────────────────────
-  useEffect(() => {
-    isSearchMode.current = false;
-    fetchSuggestions(false);
-  }, []);
-
-  // ── Refresh ───────────────────────────────────────────────────────────────
+  /* ── Refresh / clear ────────────────────────────────────────────── */
   const handleRefresh = () => {
     resetScroll("smooth");
-    seedRef.current = String(Date.now()); 
-    clearCache();                  // bust the cache so fresh data loads
-    isSearchMode.current = false;
+    seedRef.current = String(Date.now());
+    clearCache();
+    setInput("");
+    setQuery("");
     setIsRefreshing(true);
-    isFetching.current = false;    // allow the fetch to run
-    fetchSuggestions(true).finally(() => {
-      setTimeout(() => setIsRefreshing(false), 500);
-    });
+    isFetching.current = false;
+    fetchSuggestions(true).finally(() => setTimeout(() => setIsRefreshing(false), 400));
   };
 
-  // ── Clear search ─────────────────────────────────────────────────────────
   const clearAll = () => {
     setInput("");
-    isSearchMode.current = false;
-    isFetching.current   = false;
-    fetchSuggestions(true);
+    setQuery("");
+    searchRef.current?.focus();
   };
 
-  // ── Optimistic update from UserCard ──────────────────────────────────────
-  // When a user follows/unfollows or sends/accepts a connection inside a card,
-  // the card calls onUserUpdate with the updated user object.
-  // We patch it in state AND in the cache so the button reflects immediately.
-  // "✕" on a suggestion: remove it now, and hide that person for 60 days.
-  const handleDismiss = useCallback((dismissedId) => {
-    setUsers((prev) => {
-      const next = prev.filter((u) => String(u._id) !== String(dismissedId));
-      writeCache(next);
-      return next;
-    });
-    axios
-      .post(`${BASE}/api/user/suggestions/${dismissedId}/dismiss`, {}, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-      })
-      .catch(() => {});
+  /* "/" jumps to the search box, like every other search-first page. */
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey) return;
+      if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /* ── Card callbacks ────────────────────────────────────────────── */
   const handleUserUpdate = useCallback((updatedUser) => {
     setUsers((prev) => {
       const next = prev.map((u) =>
         String(u._id) === String(updatedUser._id) ? { ...u, ...updatedUser } : u
       );
-      writeCache(next);   // keep cache in sync
+      writeCache(next);
       return next;
     });
-  }, []);
+  }, [writeCache]);
 
-  const hasActiveFilter = Boolean(input.trim());
+  /**
+   * "✕" hides a suggestion for 60 days — long enough that an accidental tap
+   * matters, so the action stays undoable for a few seconds before we tell
+   * the server.
+   */
+  const handleDismiss = useCallback((dismissedId) => {
+    let removed = null;
+    let index = -1;
+    setUsers((prev) => {
+      index = prev.findIndex((u) => String(u._id) === String(dismissedId));
+      if (index < 0) return prev;
+      removed = prev[index];
+      const next = prev.filter((_, i) => i !== index);
+      writeCache(next);
+      return next;
+    });
+    if (!removed) return;
+
+    clearTimeout(undoTimerRef.current);
+    setUndo({ user: removed, index });
+    undoTimerRef.current = setTimeout(() => {
+      setUndo(null);
+      axios
+        .post(`${BASE}/api/user/suggestions/${dismissedId}/dismiss`, {}, { headers: authHeaders() })
+        .catch(() => {});
+    }, 5000);
+  }, [BASE, authHeaders, writeCache]);
+
+  const undoDismiss = () => {
+    clearTimeout(undoTimerRef.current);
+    const snapshot = undo;
+    setUndo(null);
+    if (!snapshot) return;
+    setUsers((prev) => {
+      if (prev.some((u) => String(u._id) === String(snapshot.user._id))) return prev;
+      const next = [...prev];
+      next.splice(Math.min(snapshot.index, next.length), 0, snapshot.user);
+      writeCache(next);
+      return next;
+    });
+  };
+
+  const countLabel = useMemo(() => {
+    const n = searching && typeof total === "number" ? total : users.length;
+    return `${n} ${n === 1 ? "person" : "people"}`;
+  }, [searching, total, users.length]);
+
+  const showEmpty = !loadingInitial && users.length === 0 && !error;
 
   return (
     <div className="dv">
@@ -264,32 +316,32 @@ export default function Discover() {
           <div>
             <h1 className="dv-title">Discover</h1>
             <p className="dv-sub">
-              People you may know — suggested from mutual connections, shared interests, your church role and where you live.
+              People you may know — suggested from mutual connections, shared interests,
+              your church role and where you live.
             </p>
           </div>
-          <button type="button" className="pro-btn pro-btn-secondary" onClick={handleRefresh} disabled={isRefreshing}>
+          <button
+            type="button"
+            className="pro-btn pro-btn-secondary"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+          >
             <RefreshCw size={15} className={isRefreshing ? "animate-spin" : ""} />
             Refresh
           </button>
         </header>
 
-        <form
-          className="dv-search"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (input.trim()) applySearch();
-            else clearAll();
-          }}
-        >
+        <form className="dv-search" role="search" onSubmit={(e) => e.preventDefault()}>
           <div className="dv-search-box">
             <Search size={16} />
             <input
-              type="text"
+              ref={searchRef}
+              type="search"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Search by name, username, bio or full email"
               aria-label="Search people"
+              autoComplete="off"
             />
             {input && (
               <button type="button" className="dv-search-clear" onClick={clearAll} aria-label="Clear search">
@@ -297,13 +349,20 @@ export default function Discover() {
               </button>
             )}
           </div>
-          <button type="submit" className="pro-btn pro-btn-primary">Search</button>
         </form>
+
+        {searching && input.trim().length === 1 && (
+          <p className="dv-hint">Keep typing — searches start at two letters.</p>
+        )}
 
         {!loadingInitial && users.length > 0 && (
           <div className="dv-meta">
-            <span>{hasActiveFilter && isSearchMode.current ? <>Results for <strong>“{input.trim()}”</strong></> : <strong>Suggested for you</strong>}</span>
-            <span>{users.length} {users.length === 1 ? "person" : "people"}</span>
+            <span>
+              {searching
+                ? <>Results for <strong>“{query.trim()}”</strong></>
+                : <strong>Suggested for you</strong>}
+            </span>
+            <span>{countLabel}</span>
           </div>
         )}
 
@@ -320,19 +379,35 @@ export default function Discover() {
                 key={String(userItem._id)}
                 user={userItem}
                 onUserUpdate={handleUserUpdate}
-                onDismiss={hasActiveFilter && isSearchMode.current ? undefined : handleDismiss}
+                onDismiss={searching ? undefined : handleDismiss}
               />
             ))}
           </div>
         )}
 
-        {!loadingInitial && users.length === 0 && !error && (
+        {/* Loading more keeps the shape of the grid rather than a text line. */}
+        {loadingMore && (
+          <div className="dv-grid" style={{ marginTop: 14 }} aria-label="Loading more people">
+            {Array.from({ length: 3 }).map((_, idx) => <SkeletonUserCard key={`m-${idx}`} />)}
+          </div>
+        )}
+
+        {showEmpty && (
           <div className="dv-empty">
-            <Users size={24} style={{ margin: "0 auto 10px", color: "var(--pro-faint)" }} />
-            <p className="dv-empty-title">{hasActiveFilter ? "No one matches that search" : "No suggestions yet"}</p>
-            <p className="dv-empty-text">
-              {hasActiveFilter ? "Try a different name or username." : "Suggestions appear as more people join and you make connections."}
+            {searching ? <SearchX size={24} className="dv-empty-icon" /> : <Users size={24} className="dv-empty-icon" />}
+            <p className="dv-empty-title">
+              {searching ? "No one matches that search" : "No suggestions yet"}
             </p>
+            <p className="dv-empty-text">
+              {searching
+                ? "Try a different name or username — or paste someone's full email address to find them directly."
+                : "Suggestions appear as more people join and you make connections."}
+            </p>
+            {searching && (
+              <button type="button" className="pro-btn pro-btn-secondary" style={{ marginTop: 14 }} onClick={clearAll}>
+                Clear search
+              </button>
+            )}
           </div>
         )}
 
@@ -340,17 +415,16 @@ export default function Discover() {
           <div className="dv-empty">
             <p className="dv-empty-title">{error}</p>
             <p className="dv-empty-text">Check your connection and try again.</p>
-          </div>
-        )}
-
-        {loadingMore && <p className="dv-loading">Loading more people…</p>}
-
-        {fetchError && !loadingMore && (
-          <div style={{ display: "flex", justifyContent: "center", padding: "20px 0" }}>
             <button
               type="button"
-              className="pro-btn pro-btn-secondary"
-              onClick={() => (isSearchMode.current ? searchUsers(false) : fetchMore())}
+              className="pro-btn pro-btn-primary"
+              style={{ marginTop: 14 }}
+              onClick={() => {
+                setError("");
+                isFetching.current = false;
+                if (searching) runSearch(query.trim());
+                else fetchSuggestions(true);
+              }}
             >
               Try again
             </button>
@@ -359,7 +433,16 @@ export default function Discover() {
 
         <InfiniteScrollTrigger onReachBottom={fetchMore} enabled={hasMore && !loadingInitial} />
       </div>
+
+      {/* Undo a dismissal before it becomes a 60-day mute. */}
+      {undo && (
+        <div className="dv-undo" role="status">
+          <span>Hid <strong>{undo.user.name || undo.user.username}</strong></span>
+          <button type="button" onClick={undoDismiss}>
+            <Undo2 size={14} /> Undo
+          </button>
+        </div>
+      )}
     </div>
   );
-
 }

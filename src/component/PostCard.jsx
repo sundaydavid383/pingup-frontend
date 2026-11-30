@@ -1,5 +1,5 @@
 // src/component/PostCard.jsx
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useMemo, useState, useRef } from "react";
 import { useAuth } from "../context/AuthContext";
 import {
   BadgeCheck,
@@ -16,6 +16,7 @@ import DOMPurify from "dompurify";
 import { useNavigate } from "react-router-dom";
 import MediaViewer from "./shared/MediaViewer";
 import axiosBase from "../utils/axiosBase";
+import { safeUrl } from "../utils/safeUrl";
 import CommentSection from "./CommentSection";
 import ShareModal from "./ShareModal";
 import CustomAlert from "./shared/CustomAlert";
@@ -26,7 +27,6 @@ import DislikeButton from "./DislikeButton";
 import ActionNotifier from "./shared/ActionNotifier";
 import Loading from "./shared/Loading";
 import VoiceNoteCard from "./shared/VoiceNoteCard";
-import { useGlobalVideo } from "../context/GlobalVideoContext";
 import "../styles/postcard.css";
 import SharedBanner from "./SharedBanner";
 import formatCount from "../utils/formatCount";
@@ -37,7 +37,10 @@ const PostCardInner = ({ post,
   onShare,
   onImageClick,
   onHeaderClick,
-  showAlert }) => {
+  showAlert,
+  /** The single-post page opens the thread straight away — that's why
+      people followed the link in the first place. */
+  defaultCommentsOpen = false }) => {
   const navigate = useNavigate();
   const { user: currentUser, token } = useAuth() || {};
   const userId = currentUser?._id;
@@ -69,7 +72,7 @@ const PostCardInner = ({ post,
   const [liked, setLiked] = useState(initialLiked);
   const [likesCount, setLikesCount] = useState(post.likesCount ?? post.recentReactions?.length ?? 0);
   const [likeLoading, setLikeLoading] = useState(false);
-  const [showCommentsSection, setShowCommentsSection] = useState(false);
+  const [showCommentsSection, setShowCommentsSection] = useState(defaultCommentsOpen);
   const [commentsCount, setCommentsCount] = useState(post.commentsCount ?? post.comments_count ?? 0);
   const [deleting, setDeleting] = useState(false);
   // ---------------- DISLIKE STATES ----------------
@@ -104,8 +107,16 @@ const PostCardInner = ({ post,
 
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
-  const audioRefs = useRef({});
   const isOwnPost = String(post.user?._id) === String(userId);
+
+  // What the floating players show while this post's media keeps playing
+  // after the card has scrolled away.
+  const pipMeta = useMemo(() => ({
+    postId: post._id,
+    author: post.user?.name || post.user?.full_name || post.user?.username || "",
+    text: (post.content || "").replace(/\s+/g, " ").trim().slice(0, 60),
+    avatar: post.user,
+  }), [post._id, post.user, post.content]);
 
   const highlightHashtags = (text) =>
     text?.replace(/(#\w+)/g, `<span style="color:var(--primary)">$1</span>`) || "";
@@ -156,8 +167,10 @@ const contentToShow = isExpanded || !shouldTruncate
     const urlRegex = /(https?:\/\/[^\s]+)/g;
 
     return text.replace(urlRegex, (url) => {
+      const safe = safeUrl(url);
+      if (!safe) return url;
       return `<a 
-      href="${url}" 
+      href="${safe}" 
       target="_blank" 
       rel="noopener noreferrer"
       class="text-[var(--primary)] no-underline break-words"
@@ -396,6 +409,7 @@ return (
           <div className="pc-avatar-wrap" onClick={() => navigate(`/profile/${post.user?._id}`)}>
             <ProfileAvatar
               user={{
+                _id: post.user?._id,
                 name: post.user?.name || "User",
                 profilePicUrl: post.user?.profilePicUrl,
                 profilePicBackground: post.user?.profilePicBackground,
@@ -457,10 +471,9 @@ return (
       {/* Audio Attachments */}
       {audioAttachments.length > 0 && audioAttachments.map((file, index) => (
         <div className="pc-audio" key={file.url || index}>
-          <VoiceNoteCard
-            audioUrl={file.url}
-            ref={(el) => { if (el) audioRefs.current[file.url] = el; }}
-          />
+          {/* The card registers itself with the audio provider, so the
+              floating player can scroll back to it. */}
+          <VoiceNoteCard audioUrl={file.url} meta={pipMeta} />
         </div>
       ))}
 
@@ -517,11 +530,14 @@ return (
                     <VideoPlayer
                       src={file.url}
                       poster={file.poster || ""}
-                      className={`w-full ${isPortraitVideo ? "max-w-[420px] mx-auto" : "max-w-full"} h-auto object-contain`}
-                      primaryColor="#FF4D4F"
+                      maxHeight={maxHeight}
+                      className={isPortraitVideo ? "max-w-[420px] mx-auto" : "max-w-full"}
                       autoPlayOnView={true}
+                      /* Scrolling past a playing video moves it to the mini
+                         player instead of cutting the sound off. */
+                      allowPip
+                      pipMeta={pipMeta}
                       sectionId={`feed-${post._id}`}
-                      
                     />
                   </div>
                 )}
@@ -662,10 +678,7 @@ return (
           ) : (
             likesList.map((l, idx) => (
               <div key={idx} onClick={() => navigate(`/profile/${l._id}`)} className="pc-likes-popup-item">
-                {l.profilePicUrl
-                  ? <img src={l.profilePicUrl} alt={l.name || l.full_name || l.username} className="w-8 h-8 rounded-full object-cover flex-shrink-0" />
-                  : <div className="w-8 h-8 rounded-full bg-gray-300 flex items-center justify-center text-white text-sm font-medium flex-shrink-0">{(l.name || l.full_name || l.username)?.charAt(0)?.toUpperCase()}</div>
-                }
+                <ProfileAvatar user={l} size={32} />
                 <div className="truncate">
                   <p className="pc-likes-popup-name truncate">{l.name || l.full_name || l.username}</p>
                   <p className="pc-likes-popup-handle truncate">@{l.username}</p>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import {
   MoreHorizontal,
   UserPlus,
@@ -21,19 +22,32 @@ const UserActionMenu = ({
   handleNotInterested, // optional: feed-only "Not interested"
 }) => {
   const [showActionBar, setShowActionBar] = useState(false);
-  const [loadingAction, setLoadingAction] = useState(null); // "follow" or "block" or "delete"
+  const [loadingAction, setLoadingAction] = useState(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
   const menuRef = useRef(null);
+  const buttonRef = useRef(null);
 
   // ✅ Close when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (menuRef.current && !menuRef.current.contains(event.target)) {
+      if (menuRef.current && !menuRef.current.contains(event.target) && !buttonRef.current?.contains(event.target)) {
         setShowActionBar(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  // Position the dropdown relative to the button when opened
+  useEffect(() => {
+    if (showActionBar && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      setMenuPos({
+        top: rect.bottom + 8,
+        left: Math.max(8, rect.right - 192), // 192 = w-48 (12rem)
+      });
+    }
+  }, [showActionBar]);
 
 const handleAction = async (type) => {
   try {
@@ -56,6 +70,7 @@ const handleAction = async (type) => {
     <div ref={menuRef} className="relative mt-1">
       {/* ⋯ Menu Button */}
       <button
+        ref={buttonRef}
         onClick={() => setShowActionBar((prev) => !prev)}
         className="p-1.5 rounded-full hover:bg-gray-100 transition"
       >
@@ -63,17 +78,11 @@ const handleAction = async (type) => {
       </button>
 
       {/* Dropdown Action Menu */}
-      {showActionBar && (
+      {showActionBar && createPortal(
   <div
-    className="
-  absolute right-0 mt-3 w-48 overflow-hidden
-  rounded-2xl px-2 py-1
-  bg-white/90 backdrop-blur-xl
-  border border-gray-200/60
-  shadow-[0_10px_30px_rgba(0,0,0,0.12)]
-  animate-scaleFade
-"
-style={{ zIndex: 9999 }}
+    ref={menuRef}
+    className="w-48 overflow-hidden rounded-2xl px-2 py-1 bg-white/90 backdrop-blur-xl border border-gray-200/60 shadow-[0_10px_30px_rgba(0,0,0,0.12)] animate-scaleFade"
+    style={{ position: "fixed", top: menuPos.top, left: menuPos.left, zIndex: 999999 }}
   >
     {/* Not interested — teaches the feed */}
     {!isOwnPost && handleNotInterested && (
@@ -187,7 +196,8 @@ style={{ zIndex: 9999 }}
       <X className="w-4 h-4" />
       <span>Cancel</span>
     </button>
-  </div>
+  </div>,
+  document.body
 )}
 
     </div>

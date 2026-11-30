@@ -1,9 +1,7 @@
-import React, { useCallback } from "react";
 import { Check, Monitor } from "lucide-react";
-import axiosBase from "../../utils/axiosBase";
 import { useTheme } from "../../context/ThemeContext";
-import { THEMES } from "../../component/ThemeDropdown";
-import { Section, Segment, useAutoSave } from "./shared";
+import { THEMES } from "../../component/themes";
+import { Section, Segment } from "./shared";
 
 const FONT_OPTIONS = [
   { value: "small", label: "Small" },
@@ -12,47 +10,55 @@ const FONT_OPTIONS = [
   { value: "xlarge", label: "Larger" },
 ];
 
-// Every theme (including the named accent themes) is saved to the account,
-// so it follows you to your other devices.
-const serverTheme = (t) => (t === "Default" ? "light" : t === "Dark" ? "dark" : t);
-
 export default function Appearance() {
-  const { currentTheme, setCurrentTheme, fontSize, setFontSize } = useTheme();
+  const { currentTheme, chooseTheme, fontSize, chooseFontSize } = useTheme();
 
-  const save = useCallback((body) => axiosBase.put("/api/settings/theme", body), []);
-  const { status, queue } = useAutoSave(save);
-
-  const pickTheme = (key) => {
-    setCurrentTheme(key);
-    queue({ theme: serverTheme(key) });
-  };
-  const pickFont = (size) => {
-    setFontSize(size);
-    queue({ fontSize: size });
-  };
-
-  const themes = [["system", { name: "Match device", vars: {} }], ...Object.entries(THEMES)];
+  const themes = [["system", null], ...Object.entries(THEMES)];
 
   return (
     <>
-      <Section eyebrow="Appearance" title="Accent theme" desc="Colours the whole app — buttons, highlights, chat and backgrounds. Dark switches every screen to dark. Saved to your account, so it follows you to your other devices." status={status}>
+      <Section
+        eyebrow="Appearance"
+        title="Theme"
+        desc="Colours the whole app — buttons, highlights, chat and backgrounds. Dark switches every screen to dark. Saved to your account, so it follows you to your other devices."
+      >
         <div className="st-swatches" role="radiogroup" aria-label="Theme">
           {themes.map(([key, t]) => {
-            const active = currentTheme === key || (key === "Default" && currentTheme === "light") || (key === "Dark" && currentTheme === "dark");
-            const accent = t.vars?.["--primary"] || "var(--sc-ember)";
-            const bg = t.vars?.["--input-bg-color"] || "var(--sc-ink-800)";
+            const active =
+              currentTheme === key ||
+              (key === "Default" && currentTheme === "light") ||
+              (key === "Dark" && currentTheme === "dark");
+            const v = t?.vars || {};
             return (
-              <button key={key} role="radio" aria-checked={active} className="st-swatch" onClick={() => pickTheme(key)}>
-                <span className="st-swatch-preview" style={{ background: bg }}>
-                  {key === "system" ? <Monitor size={18} color="var(--sc-text-2)" /> : (
+              <button
+                key={key}
+                role="radio"
+                aria-checked={active}
+                className="st-swatch"
+                onClick={() => chooseTheme(key)}
+              >
+                {/* Each preview shows the theme's real chat background and
+                    bubble colours, so you choose by seeing rather than
+                    guessing from a single accent chip. */}
+                <span
+                  className="st-swatch-preview"
+                  style={{
+                    background: key === "system"
+                      ? "linear-gradient(105deg, #f8fafc 0 50%, #0b1120 50% 100%)"
+                      : (v["--input-chatbox-bg-gradient"] || v["--input-bg-color"]),
+                  }}
+                >
+                  {key === "system" ? (
+                    <Monitor size={18} color="#64748b" />
+                  ) : (
                     <>
-                      <span style={{ background: accent }} className="st-swatch-bubble" />
-                      <span style={{ background: accent, opacity: 0.45 }} className="st-swatch-bubble st-swatch-bubble-2" />
+                      <span style={{ background: v["--input-bubble-receiver"] }} className="st-swatch-bubble" />
+                      <span style={{ background: v["--input-bubble-sender"] }} className="st-swatch-bubble st-swatch-bubble-2" />
                     </>
                   )}
                   {active && <span className="st-swatch-check"><Check size={12} /></span>}
                 </span>
-                <span className="st-swatch-name">{t.name}</span>
+                <span className="st-swatch-name">{key === "system" ? "Match device" : t.name}</span>
               </button>
             );
           })}
@@ -61,7 +67,7 @@ export default function Appearance() {
 
       <Section eyebrow="Reading" title="Text size" desc="Applies across the whole app.">
         <div className="sc-card">
-          <Segment label="Text size" options={FONT_OPTIONS} value={fontSize} onChange={pickFont} />
+          <Segment label="Text size" options={FONT_OPTIONS} value={fontSize} onChange={chooseFontSize} />
           <p className="st-preview-text">“Let all that you do be done in love.” — 1 Corinthians 16:14</p>
         </div>
       </Section>

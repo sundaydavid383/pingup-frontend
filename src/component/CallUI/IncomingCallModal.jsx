@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useState } from "react";
 import { Phone, PhoneOff, X } from "lucide-react";
+import ProfileAvatar from "../shared/ProfileAvatar";
 import { CallContext } from "../../context/CallContext";
 
 /**
@@ -216,49 +217,12 @@ const IncomingCallModal = ({ onAccept, onReject }) => {
             />
 
             {/* Avatar */}
-            {call.initiatorImage ? (
-              <img
-                src={call.initiatorImage}
-                alt={call.initiatorName}
-                style={{
-                  width: 96,
-                  height: 96,
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                  border: "1.5px solid rgba(var(--primary-rgb, 59,92,203), 0.5)",
-                  position: "relative",
-                  zIndex: 2,
-                  display: "block",
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  width: 96,
-                  height: 96,
-                  borderRadius: "50%",
-                  background:
-                    "linear-gradient(135deg, var(--secondary, #1a294a) 0%, #0d1a35 100%)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 30,
-                  fontWeight: 600,
-                  color: "rgba(var(--primary-rgb, 59,92,203), 0.9)",
-                  border: "1.5px solid rgba(var(--primary-rgb, 59,92,203), 0.45)",
-                  position: "relative",
-                  zIndex: 2,
-                  letterSpacing: -1,
-                }}
-              >
-                {call.initiatorName
-                  ?.split(" ")
-                  .map((n) => n[0])
-                  .join("")
-                  .toUpperCase()
-                  .slice(0, 2) || "??"}
-              </div>
-            )}
+            {/* Looks the photo up by id when the call payload has none. */}
+            <ProfileAvatar
+              user={{ _id: call.initiatorId, name: call.initiatorName, profilePicUrl: call.initiatorImage || "" }}
+              size={96}
+              className="call-ui-avatar"
+            />
 
             {/* Online dot */}
             <div

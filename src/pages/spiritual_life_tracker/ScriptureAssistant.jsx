@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Search, Square, Sparkles } from "lucide-react";
-import { usePageVisibility } from "../../context/PageActivity";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Search, Square, Sparkles, Volume2, VolumeX } from "lucide-react";
+import { usePageActive } from "../../context/PageActivity";
+import { useScripture } from "../../context/ScriptureContext";
 import VoiceInput from "./VoiceInput";
 import IntroModal from "./IntroModal";
 import VerseCard from "../../component/shared/VerseCard";
@@ -100,13 +101,28 @@ function useScriptureWorker() {
 export default function ScriptureAssistant() {
   const { ready, failed, request } = useScriptureWorker();
   const { startSpeaking, stopSpeaking } = useTTS();
+  const pageActive = usePageActive();
+  const { claimBibleTool, updateBibleTool, isBibleToolActive, setGuidanceModalOpen } = useScripture();
 
   const [text, setText] = useState("");
   const [results, setResults] = useState([]);
+  const [voiceState, setVoiceState] = useState({ session: false, stage: "idle", liveText: "", unsupported: false });
   const [heading, setHeading] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(null); // null | "searching" | "speaking"
   const [speakingId, setSpeakingId] = useState(null);
+  // "Read results aloud" — off means voice searches show results silently for
+  // the rest of this browser session (tapping a verse's play button still reads it).
+  const READ_KEY = "sa_auto_read";
+  const [autoRead, setAutoReadState] = useState(() => {
+    try { return sessionStorage.getItem(READ_KEY) !== "off"; } catch { return true; }
+  });
+  const autoReadRef = useRef(autoRead);
+  autoReadRef.current = autoRead;
+  const setAutoRead = useCallback((on) => {
+    setAutoReadState(on);
+    try { sessionStorage.setItem(READ_KEY, on ? "on" : "off"); } catch { /* ignore */ }
+  }, []);
   const [showIntro, setShowIntro] = useState(() => {
     try {
       return !localStorage.getItem("SpringsCircleSeenIntro_v2");
@@ -114,6 +130,12 @@ export default function ScriptureAssistant() {
       return false;
     }
   });
+
+  useLayoutEffect(() => {
+    setGuidanceModalOpen("voice-bible-intro", showIntro && pageActive);
+  }, [setGuidanceModalOpen, showIntro, pageActive]);
+
+  useEffect(() => () => setGuidanceModalOpen("voice-bible-intro", false), [setGuidanceModalOpen]);
 
   const currentRef = useRef(null); // verse the user is "on", for next/previous/verse N
   const [currentId, setCurrentId] = useState(null);
@@ -130,8 +152,26 @@ export default function ScriptureAssistant() {
     setBusy((b) => (b === "speaking" ? null : b));
   }, [stopSpeaking]);
 
+  const stopAssistantSession = useCallback(() => {
+    voiceRef.current?.stop?.();
+    stopReading();
+  }, [stopReading]);
+
+  const toggleAssistantMic = useCallback(() => {
+    voiceRef.current?.toggle?.();
+  }, []);
+
+  useEffect(() => {
+    if (!pageActive) return;
+    claimBibleTool(
+      "voice",
+      { route: "/scriptures", reference: "Voice Bible search", verseText: "Tap the mic to find a passage" },
+      { stop: stopAssistantSession, toggleMic: toggleAssistantMic }
+    );
+  }, [pageActive, claimBibleTool, stopAssistantSession, toggleAssistantMic]);
+
   const readVerse = useCallback((verse) => {
-    if (!verse || !window.speechSynthesis) return;
+    if (!verse || !window.speechSynthesis || !isBibleToolActive("voice")) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(`${refLabel(verse)}. ${verse.text}`);
     u.lang = "en-US";
@@ -150,7 +190,7 @@ export default function ScriptureAssistant() {
     setSpeakingId(verse.id);
     setBusy("speaking");
     window.speechSynthesis.speak(u);
-  }, [startSpeaking, stopSpeaking]);
+  }, [startSpeaking, stopSpeaking, isBibleToolActive]);
 
   const toggleRead = useCallback((verse) => {
     if (speakingId === verse.id) stopReading();
@@ -158,15 +198,6 @@ export default function ScriptureAssistant() {
   }, [speakingId, readVerse, stopReading]);
 
   useEffect(() => () => window.speechSynthesis?.cancel(), []);
-
-  // Leaving the page (it stays alive in the background): stop the mic and any
-  // reading — your text and results are kept for when you come back.
-  usePageVisibility({
-    onHide: () => {
-      voiceRef.current?.stop?.();
-      stopReading();
-    },
-  });
 
   // ---------- showing results ----------
   const show = useCallback((verses, { title, focus, read }) => {
@@ -176,7 +207,7 @@ export default function ScriptureAssistant() {
     currentRef.current = target;
     setCurrentId(target?.id ?? null);
     requestAnimationFrame(() => resultsTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-    if (read && target) readVerse(target);
+    if (read && target && autoReadRef.current) readVerse(target);
   }, [readVerse]);
 
   // ---------- the assistant ----------
@@ -273,6 +304,33 @@ export default function ScriptureAssistant() {
   };
 
   const isError = /wrong|reload/i.test(status);
+  const contextVerse = results.find((verse) => verse.id === currentId) || results[0] || null;
+  const contextReference = contextVerse ? refLabel(contextVerse) : "Voice Bible search";
+
+  useEffect(() => {
+    updateBibleTool("voice", {
+      route: "/scriptures",
+      reference: contextReference,
+      verseText: contextVerse?.text || (voiceState.session ? "Listening for a verse…" : "Tap the mic to find a passage"),
+      isSpeaking: busy === "speaking",
+      isListening: voiceState.stage === "listening",
+      voiceSession: voiceState.session,
+      voiceStage: voiceState.stage,
+      voiceLiveText: voiceState.liveText,
+      voiceUnsupported: voiceState.unsupported || failed,
+    });
+  }, [
+    updateBibleTool,
+    pageActive,
+    contextReference,
+    contextVerse?.text,
+    busy,
+    voiceState.session,
+    voiceState.stage,
+    voiceState.liveText,
+    voiceState.unsupported,
+    failed,
+  ]);
 
   return (
     <div className="sa-page">
@@ -305,11 +363,29 @@ export default function ScriptureAssistant() {
           statusMessage={!ready ? "Opening the Bible…" : undefined}
           onBeforeListen={stopReading}
           onLiveText={setText}
+          onStateChange={setVoiceState}
           onTranscript={(spokenText) => {
             setText(spokenText);
             return handle(spokenText, { spoken: true });
           }}
         />
+
+        <div className="sa-autoread">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoRead}
+            className={`sa-autoread-btn${autoRead ? "" : " is-off"}`}
+            onClick={() => {
+              if (autoRead) stopReading();
+              setAutoRead(!autoRead);
+            }}
+          >
+            {autoRead ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span>{autoRead ? "Reading results aloud" : "Reading aloud is off for this session"}</span>
+            <span className="sa-autoread-pill">{autoRead ? "Turn off" : "Turn on"}</span>
+          </button>
+        </div>
 
         {/* Typed input */}
         <form
@@ -381,9 +457,19 @@ export default function ScriptureAssistant() {
             <div className="sa-results-head">
               <h2 className="sa-results-title">{heading}</h2>
               {busy === "speaking" && (
-                <button type="button" className="sa-stop" onClick={stopReading}>
-                  <Square size={11} fill="currentColor" /> Stop reading
-                </button>
+                <div className="sa-stop-group">
+                  <button type="button" className="sa-stop" onClick={stopReading}>
+                    <Square size={11} fill="currentColor" /> Stop reading
+                  </button>
+                  <button
+                    type="button"
+                    className="sa-stop sa-stop-mute"
+                    onClick={() => { stopReading(); setAutoRead(false); }}
+                    title="Stop, and don't read results aloud again this session"
+                  >
+                    <VolumeX size={12} /> Stop &amp; don’t read again
+                  </button>
+                </div>
               )}
             </div>
           )}

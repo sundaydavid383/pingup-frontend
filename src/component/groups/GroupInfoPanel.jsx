@@ -195,7 +195,7 @@ export default function GroupInfoPanel({ group, onClose, onChanged }) {
               return (
                 <li key={id}>
                   <button type="button" className="gi-member" onClick={() => navigate(`/profile/${id}`)}>
-                    <ProfileAvatar user={{ name: m.user.name || "User", profilePicUrl: m.user.profilePicUrl, profilePicBackground: m.user.profilePicBackground }} size={36} />
+                    <ProfileAvatar user={{ _id: m.user._id, name: m.user.name || "User", profilePicUrl: m.user.profilePicUrl, profilePicBackground: m.user.profilePicBackground }} size={36} />
                     <span className="gi-member-text">
                       <span className="gi-member-name">{self ? "You" : m.user.name || m.user.username}</span>
                       {m.user.username && <span className="gi-member-handle">@{m.user.username}</span>}

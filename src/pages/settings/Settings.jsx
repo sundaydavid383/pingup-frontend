@@ -10,6 +10,7 @@ import ContentPreferences from "./ContentPreferences";
 import HelpAbout from "./HelpAbout";
 import { SettingsDataProvider, useSettingsData, SkeletonSection } from "./shared";
 import { useAuth } from "../../context/AuthContext";
+import ProfileAvatar from "../../component/shared/ProfileAvatar";
 import "../../styles/settings.css";
 
 const SECTIONS = [
@@ -21,8 +22,6 @@ const SECTIONS = [
   { id: "content", label: "Interests", desc: "Shape your feed", icon: Sparkles, component: ContentPreferences },
   { id: "help", label: "Help", desc: "Support & about", icon: LifeBuoy, component: HelpAbout },
 ];
-
-const initials = (n = "") => n.split(" ").map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
 
 function SettingsBody() {
   const navigate = useNavigate();
@@ -47,11 +46,7 @@ function SettingsBody() {
         </div>
 
         <div className="st-profile">
-          {user?.profilePicUrl ? (
-            <img src={user.profilePicUrl} alt="" className="st-profile-img" />
-          ) : (
-            <div className="st-profile-img st-profile-fallback" style={{ background: user?.profilePicBackground }}>{initials(user?.name)}</div>
-          )}
+          <ProfileAvatar user={user} size={46} />
           <div style={{ minWidth: 0 }}>
             <div className="sc-display st-profile-name">{user?.name}</div>
             <div className="st-profile-handle">@{user?.username}</div>

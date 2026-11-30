@@ -22,6 +22,35 @@ export default defineConfig(({ mode }) => ({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    // The default 500 kB warning fires on the Bible chunks, which are
+    // deliberately route-only; raise it so a real regression still shows.
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        /**
+         * Split the vendor code the whole app depends on into a few stable
+         * chunks. Previously everything landed in one 1.4 MB entry file, so
+         * any app change re-downloaded React, the router and socket.io too —
+         * and the browser couldn't fetch them in parallel.
+         */
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+          if (/node_modules\/react-router/.test(id)) return 'vendor-router';
+          if (/node_modules\/(socket\.io-client|engine\.io-client|socket\.io-parser|engine\.io-parser)/.test(id)) return 'vendor-socket';
+          if (/node_modules\/@clerk/.test(id)) return 'vendor-clerk';
+          if (/node_modules\/(three|@react-three)/.test(id)) return 'vendor-three';
+          if (/node_modules\/recharts|node_modules\/d3-/.test(id)) return 'vendor-charts';
+          if (/node_modules\/(jspdf|html2canvas)/.test(id)) return 'vendor-pdf';
+          if (/node_modules\/framer-motion/.test(id)) return 'vendor-motion';
+          if (/node_modules\/moment/.test(id)) return 'vendor-moment';
+          if (/node_modules\/(lucide-react|react-icons)/.test(id)) return 'vendor-icons';
+          return 'vendor';
+        },
+      },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -79,15 +108,36 @@ export default defineConfig(({ mode }) => ({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/push-sw\.js$/, /^\/sitemap\.xml$/, /^\/robots\.txt$/],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024, // 10 MB
-        // Large route-only chunks are cached the first time they're used
-        // instead of being downloaded by every visitor at install time.
-        globIgnores: ['**/biblereader-*.js', '**/Spinning3DSphere-*.js', '**/*.mp4'],
+        /**
+         * Everything listed here is route-only: the Bible reader and its
+         * search worker, the 3D sphere, PDF export, the admin dashboard and
+         * its charts. They used to be precached, so a first visit downloaded
+         * 7.5 MB before showing anything — and the old `biblereader-*`
+         * pattern never matched the real `BibleReader-*` filename. They are
+         * cached the first time they're actually opened instead.
+         */
+        globIgnores: [
+          '**/BibleReader-*.js',
+          '**/BibleReader-*.css',
+          '**/scriptureSearch.worker-*.js',
+          '**/ScriptureAssistant-*.js',
+          '**/Spinning3DSphere-*.js',
+          '**/exportUserDataPdf-*.js',
+          '**/html2canvas*.js',
+          '**/vendor-pdf-*.js',
+          '**/vendor-charts-*.js',
+          '**/vendor-three-*.js',
+          '**/Dashboard-*.js',
+          '**/index.es-*.js',
+          '**/*.mp4',
+        ],
 
         runtimeCaching: [
           {
-            urlPattern: ({ url }) => /\/assets\/(biblereader|Spinning3DSphere)-.*\.js$/.test(url.pathname),
+            // Immutable hashed build assets: serve from cache, fetch once.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/assets\/.*\.(js|css)$/.test(url.pathname),
             handler: 'CacheFirst',
-            options: { cacheName: 'lazy-chunks', expiration: { maxEntries: 10 } }
+            options: { cacheName: 'lazy-chunks', expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 } }
           },
          // SPA pages
           {

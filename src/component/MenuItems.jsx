@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   Home, MessageSquareText, Users, Compass, User, Bell, Mic, BookOpen,
-  Settings, LogOut, LifeBuoy, ShieldCheck,
+  Settings, LogOut, LifeBuoy, ShieldCheck, Video,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useMessageSeen } from "../../MessageSeenContext";
@@ -30,6 +30,7 @@ const MenuItems = ({ setSidebarOpen, collapsed = false }) => {
         { to: "/notification", label: "Notifications", icon: Bell, badge: unreadNotifications },
         { to: "/connections", label: "Connections", icon: Users },
         { to: "/discover", label: "Discover", icon: Compass },
+        { to: "/meetings", label: "Meetings", icon: Video },
         { to: `/profile/${user?._id}`, label: "Profile", icon: User },
       ],
     },

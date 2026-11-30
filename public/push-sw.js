@@ -54,7 +54,18 @@ function base(p, extra = {}) {
 async function showMessage(p) {
   const d = p.data || {};
   const group = !!d.groupId;
-  const tag = p.tag || (group ? `group-${d.groupId}` : "message");
+  // One notification per conversation. A shared "message" tag would make a
+  // note from one person replace the note from another, and collapse their
+  // counts together.
+  const tag =
+    p.tag ||
+    (group
+      ? `group-${d.groupId}`
+      : d.chatId
+      ? `chat-${d.chatId}`
+      : d.senderId
+      ? `chat-${d.senderId}`
+      : "message");
   // Several messages from one chat collapse into a single notification.
   const existing = await self.registration.getNotifications({ tag });
   const prevCount = existing[0]?.data?.count || (existing.length ? 1 : 0);
@@ -78,12 +89,20 @@ async function showMessage(p) {
 }
 
 // ── 1:1 calls ─────────────────────────────────────────────────────────
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Buzz again every few seconds while the call is still ringing. */
+const RERING_EVERY_MS = 7000;
+const RERING_TIMES = 4;
+
 async function showCall(p) {
   const d = p.data || {};
-  if (d.expiresAt && Date.parse(d.expiresAt) < Date.now()) return; // stale push
-  return self.registration.showNotification(p.title || "Incoming call", base(p, {
+  const expiresAt = d.expiresAt ? Date.parse(d.expiresAt) : Date.now() + 40_000;
+  if (expiresAt < Date.now()) return; // stale push — the call is long over
+
+  const tag = p.tag || `call-${d.callId}`;
+  const options = base(p, {
     body: p.body || `Incoming ${d.callType || "audio"} call`,
-    tag: p.tag || `call-${d.callId}`,
+    tag,
     renotify: true,
     requireInteraction: true,
     vibrate: CALL_VIBRATE,
@@ -93,7 +112,26 @@ async function showCall(p) {
       { action: "accept", title: "📞 Answer" },
       { action: "decline", title: "Decline" },
     ],
-  }));
+  });
+
+  await self.registration.showNotification(p.title || "Incoming call", options);
+
+  // A single notification buzzes once and goes quiet — easy to miss a call
+  // that way. Re-showing the same tag with `renotify` makes the device alert
+  // again, so it rings for as long as the caller is waiting. Answering,
+  // declining or the caller hanging up closes the tag, which ends the loop.
+  for (let i = 0; i < RERING_TIMES; i++) {
+    await sleep(RERING_EVERY_MS);
+    if (Date.now() >= expiresAt) break;
+    const live = await self.registration.getNotifications({ tag });
+    if (!live.length) break; // dismissed, answered, or cancelled
+    const windows = await getWindows();
+    if (hasVisibleWindow(windows)) break; // they're in the app; it rings there
+    await self.registration.showNotification(p.title || "Incoming call", {
+      ...options,
+      timestamp: Date.now(),
+    });
+  }
 }
 
 async function showCallCancel(p) {
@@ -139,69 +177,80 @@ async function showLive(p) {
   }));
 }
 
-// Pushes are handled one at a time, in arrival order, so quick back-to-back
-// messages collapse correctly ("3 new messages") instead of racing.
-let queue = Promise.resolve();
+// Messages are handled one at a time, in arrival order, so quick back-to-back
+// notes collapse correctly ("3 new messages") instead of racing each other for
+// the same tag. Everything else runs straight away — in particular a ringing
+// call holds its notification open for the whole ring, and a "call cancelled"
+// push must not have to wait behind it.
+let messageQueue = Promise.resolve();
 
 self.addEventListener("push", (event) => {
-  const job = queue.then(() => handlePush(event));
-  queue = job.catch(() => {});
-  event.waitUntil(job);
+  event.waitUntil(handlePush(event).catch((e) => console.error("[push-sw] push handler failed", e)));
 });
 
-function handlePush(event) {
-  return (async () => {
-      let p;
-      try {
-        p = event.data ? event.data.json() : {};
-      } catch {
-        p = { title: "SpringsCircle", body: event.data?.text() || "" };
-      }
-      const windows = await getWindows();
-      broadcast(windows, { type: "PUSH_RECEIVED", payload: p });
-      if (typeof p.data?.badge === "number") setBadge(p.data.badge);
+async function handlePush(event) {
+  let p;
+  try {
+    p = event.data ? event.data.json() : {};
+  } catch {
+    p = { title: "SpringsCircle", body: event.data?.text() || "" };
+  }
 
-      // When the app is on screen it shows the event itself — except Apple
-      // devices, where every push must show a notification (mustShow).
-      const quiet = hasVisibleWindow(windows) && !p.mustShow;
+  const windows = await getWindows();
+  broadcast(windows, { type: "PUSH_RECEIVED", payload: p });
+  if (typeof p.data?.badge === "number") setBadge(p.data.badge);
 
-      switch (p.type) {
-        case "call":
-          return quiet ? undefined : showCall(p);
-        case "call_cancel":
-          return showCallCancel(p);
-        case "meeting":
-          return quiet ? undefined : showMeeting(p);
-        case "meeting_ended":
-          return closeTag(p.tag || `meet-${p.data?.groupId}`);
-        case "live":
-          return quiet ? undefined : showLive(p);
-        case "live_ended":
-          return closeTag(p.tag || `live-${p.data?.liveId}`);
-        case "message":
-          return quiet ? undefined : showMessage(p);
-        default:
-          if (quiet && p.type !== "announcement") return;
-          return self.registration.showNotification(p.title || "SpringsCircle", base(p, {
-            body: p.body || "",
-            image: p.image,
-            tag: p.tag || "notification",
-            renotify: true,
-            data: { ...(p.data || {}), url: p.url || "/notification", type: p.type || "notification" },
-          }));
-      }
-    })().catch((e) => console.error("[push-sw] push handler failed", e));
+  // When the app is on screen it shows the event itself — except Apple
+  // devices, where every push must show a notification (mustShow).
+  const quiet = hasVisibleWindow(windows) && !p.mustShow;
+
+  switch (p.type) {
+    case "call":
+      return quiet ? undefined : showCall(p);
+    case "call_cancel":
+      return showCallCancel(p);
+    case "meeting":
+      return quiet ? undefined : showMeeting(p);
+    case "meeting_ended":
+      return closeTag(p.tag || `meet-${p.data?.groupId}`);
+    case "live":
+      return quiet ? undefined : showLive(p);
+    case "live_ended":
+      return closeTag(p.tag || `live-${p.data?.liveId}`);
+    case "message": {
+      if (quiet) return undefined;
+      const job = messageQueue.then(() => showMessage(p));
+      messageQueue = job.catch(() => {});
+      return job;
+    }
+    default:
+      if (quiet && p.type !== "announcement") return undefined;
+      return self.registration.showNotification(p.title || "SpringsCircle", base(p, {
+        body: p.body || "",
+        image: p.image,
+        tag: p.tag || "notification",
+        renotify: true,
+        data: { ...(p.data || {}), url: p.url || "/notification", type: p.type || "notification" },
+      }));
+  }
 }
 
 /** Focus an existing app window and route it, or open a new one. */
-async function openApp(url) {
+async function openApp(url, extraMessage = null) {
   const target = new URL(url || "/", self.location.origin);
   const path = target.pathname + target.search;
   const windows = await getWindows();
-  const appWindow = windows.find((c) => new URL(c.url).origin === self.location.origin);
+  const ours = windows.filter((c) => {
+    try { return new URL(c.url).origin === self.location.origin; } catch { return false; }
+  });
+  // Prefer a window the person was already looking at.
+  const appWindow =
+    ours.find((c) => c.visibilityState === "visible") || ours[0];
+
   if (appWindow) {
     await appWindow.focus().catch(() => {});
-    appWindow.postMessage({ type: "NAVIGATE", url: path });
+    if (extraMessage) appWindow.postMessage(extraMessage);
+    else appWindow.postMessage({ type: "NAVIGATE", url: path });
     return appWindow;
   }
   return self.clients.openWindow(target.href);
@@ -226,8 +275,14 @@ self.addEventListener("notificationclick", (event) => {
           }
           return;
         }
-        const accept = event.action === "accept" ? "&accept=1" : "";
-        return openApp(`/?incomingCall=${encodeURIComponent(d.callId)}${accept}`);
+        const accepting = event.action === "accept";
+        const accept = accepting ? "&accept=1" : "";
+        // A window that's already running doesn't need a navigation — telling
+        // it the call id answers in place, without losing where they were.
+        return openApp(
+          `/?incomingCall=${encodeURIComponent(d.callId)}${accept}`,
+          { type: "CALL_FROM_NOTIFICATION", callId: d.callId, accept: accepting }
+        );
       }
       if (d.type === "meeting" && d.groupId) return openApp(`/groups/${d.groupId}?join=1`);
       if (d.type === "live" && d.liveId) return openApp(`/?live=${encodeURIComponent(d.liveId)}`);

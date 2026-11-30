@@ -43,6 +43,12 @@ const saveToStorage = (key, value) => {
   }
 };
 
+const DEFAULT_MOOD = MOODS.find((mood) => mood.id === 'grateful') || MOODS[0];
+const getInitialMood = () => {
+  const savedMood = loadFromStorage(STORAGE_KEYS.selectedMood, '');
+  return MOODS.find((mood) => mood.name === savedMood) || DEFAULT_MOOD;
+};
+
 /**
  * MoodProvider - Global mood/audio state manager for background music.
  *
@@ -51,16 +57,19 @@ const saveToStorage = (key, value) => {
  *   When an audio's oncanplaythrough fires, it checks its generation against the current one.
  *   If they don't match, the audio is stale and won't play.
  * - Stops current audio synchronously BEFORE creating a new Audio instance.
- * - Calls audio.play() immediately after setup; oncanplaythrough is a fallback.
+ * - Calls audio.play() immediately so browser playback permissions are preserved.
  * - Single audioRef ensures only one Audio instance exists at any time.
  */
 export function MoodProvider({ children }) {
   // Persisted state - load from localStorage on mount
   const [volume, setVolumeState] = useState(() => loadFromStorage(STORAGE_KEYS.volume, DEFAULT_VOLUME));
-  const [selectedMood, setSelectedMoodState] = useState(() => loadFromStorage(STORAGE_KEYS.selectedMood, ''));
+  const [selectedMood, setSelectedMoodState] = useState(() => getInitialMood().name);
+  const [currentMoodId, setCurrentMoodId] = useState(() => (
+    MOODS.find((mood) => mood.name === selectedMood)?.id || DEFAULT_MOOD.id
+  ));
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [currentMoodId, setCurrentMoodId] = useState(null);
+  const [autoPlayOnTTS, setAutoPlayOnTTS] = useState(true);
 
   // Audio ref - single global audio instance
   const audioRef = useRef(null);
@@ -135,33 +144,37 @@ export function MoodProvider({ children }) {
     setIsLoading(true);
     setCurrentMoodId(moodId);
     setSelectedMood(mood.name);
+    setAutoPlayOnTTS(true);
 
     // Assign to ref immediately so other code sees the new audio
     audioRef.current = audio;
 
     // Guard: only play if this audio instance is still the active one
     // AND this play call hasn't been superseded by a newer one.
+    let playRequested = false;
     const tryPlay = () => {
       if (audioRef.current !== audio) return; // Stale instance
       if (playGenerationRef.current !== thisGeneration) return; // Superseded by newer play call
-      setIsLoading(false);
-      setIsPlaying(true);
-      audio.play().catch(err => {
-        console.error('Audio play failed:', err);
-        if (audioRef.current === audio) setIsPlaying(false);
-      });
+      if (playRequested) return;
+      playRequested = true;
+      audio.play()
+        .then(() => {
+          if (audioRef.current !== audio || playGenerationRef.current !== thisGeneration) return;
+          setIsLoading(false);
+          setIsPlaying(true);
+        })
+        .catch(err => {
+          console.error('Audio play failed:', err);
+          if (audioRef.current === audio) {
+            setIsLoading(false);
+            setIsPlaying(false);
+          }
+        });
     };
 
-    // Primary: play as soon as audio can play through
+    // Keep the readiness hook for browsers that delay the initial play attempt.
     audio.oncanplaythrough = tryPlay;
-
-    // Fallback: if oncanplaythrough doesn't fire (e.g., cached audio),
-    // try playing after a short delay
-    const fallbackTimer = setTimeout(() => {
-      if (audioRef.current === audio && audio.paused && playGenerationRef.current === thisGeneration) {
-        tryPlay();
-      }
-    }, 100);
+    tryPlay();
 
     audio.onended = () => {
       if (audioRef.current === audio) setIsPlaying(false);
@@ -176,10 +189,6 @@ export function MoodProvider({ children }) {
 
     saveToStorage(STORAGE_KEYS.selectedMood, mood.name);
 
-    // Cleanup fallback timer when audio loads or component changes
-    audio.addEventListener('canplaythrough', () => clearTimeout(fallbackTimer), { once: true });
-
-    return () => clearTimeout(fallbackTimer);
   }, [volume, stopCurrentAudio, setSelectedMood]);
 
   // Toggle play/pause
@@ -197,6 +206,7 @@ export function MoodProvider({ children }) {
     }
 
     if (audioRef.current.paused) {
+      setAutoPlayOnTTS(true);
       setIsLoading(true);
       audioRef.current.play()
         .then(() => {
@@ -211,6 +221,7 @@ export function MoodProvider({ children }) {
     } else {
       audioRef.current.pause();
       setIsPlaying(false);
+      setAutoPlayOnTTS(false);
     }
   }, [selectedMood, playMood]);
 
@@ -221,6 +232,7 @@ export function MoodProvider({ children }) {
     setIsPlaying(false);
     setIsLoading(false);
     setCurrentMoodId(null);
+    setAutoPlayOnTTS(false);
   }, [stopCurrentAudio]);
 
   // Restore previous mood on mount (don't auto-play, just set selection)
@@ -256,6 +268,7 @@ export function MoodProvider({ children }) {
     currentMoodId,
     isPlaying,
     isLoading,
+    autoPlayOnTTS,
 
     // Actions
     setVolume,

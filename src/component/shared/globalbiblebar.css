@@ -1,0 +1,302 @@
+.bible-context-bar {
+  position: fixed;
+  z-index: 8990;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100vw - 32px));
+  height: 224px;
+  min-height: 160px;
+  max-height: 78dvh;
+  padding: 12px 14px 14px;
+  overflow: hidden;
+  color: var(--pro-text, var(--text-main, #172033));
+  background: color-mix(in srgb, var(--pro-surface, #fff) 96%, transparent);
+  border: 1px solid var(--pro-border, var(--input-border, #d5dbe5));
+  border-radius: 18px;
+  box-shadow: var(--pro-shadow-lg, 0 20px 56px rgba(15, 23, 42, 0.26));
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  transform: translateX(-50%);
+  animation: bible-context-enter 180ms ease-out;
+}
+
+.bible-context-bar::before {
+  position: absolute;
+  inset: 0 18px auto;
+  height: 2px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, transparent, var(--pro-accent, var(--primary, #2f5bd8)), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.bible-context-bar.is-positioned {
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  border-radius: 16px;
+}
+
+.bible-context-top,
+.bible-context-actions,
+.bible-context-action-group,
+.bible-context-drag,
+.bible-context-status,
+.bible-context-mic,
+.bible-context-expand,
+.bible-context-close,
+.bible-context-resize {
+  display: flex;
+  align-items: center;
+}
+
+.bible-context-top,
+.bible-context-actions {
+  flex: none;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.bible-context-top {
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+
+.bible-context-drag {
+  min-width: 0;
+  gap: 8px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--pro-muted, var(--text-secondary, #64748b));
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.bible-context-drag:active { cursor: grabbing; }
+.bible-context-drag svg:nth-child(2) { color: var(--pro-accent, var(--primary, #2f5bd8)); }
+
+.bible-context-status {
+  flex: none;
+  gap: 7px;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--pro-text-2, var(--text-secondary, #64748b));
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bible-context-status-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--pro-accent, var(--primary, #2f5bd8));
+  box-shadow: 0 0 0 3px var(--pro-accent-soft, rgba(var(--primary-rgb, 47, 91, 216), 0.12));
+}
+
+.bible-context-status.is-listening .bible-context-status-dot {
+  background: var(--error, #dc3545);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--error, #dc3545) 16%, transparent);
+  animation: bible-context-pulse 1.8s ease-in-out infinite;
+}
+
+.bible-context-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -4px 10px;
+  padding: 8px 8px 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--pro-accent, var(--primary, #2f5bd8)) transparent;
+  scrollbar-width: thin;
+}
+
+.bible-context-scroll::-webkit-scrollbar { width: 6px; }
+.bible-context-scroll::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--pro-accent, var(--primary, #2f5bd8)) 48%, transparent);
+}
+
+.bible-context-reference {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--pro-text, var(--text-main, #172033));
+  font-family: "Source Serif 4", Georgia, serif;
+  font-size: clamp(17px, 2.2vw, 21px);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.bible-context-verse {
+  margin: 0;
+  color: var(--pro-text-2, var(--text-secondary, #526074));
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bible-context-live {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-left: 2px solid var(--pro-accent, var(--primary, #2f5bd8));
+  border-radius: 0 8px 8px 0;
+  color: var(--pro-accent, var(--primary, #2f5bd8));
+  background: var(--pro-accent-soft, rgba(var(--primary-rgb, 47, 91, 216), 0.1));
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.bible-context-actions {
+  min-height: 40px;
+  padding-top: 9px;
+  border-top: 1px solid var(--pro-border, var(--input-border, #d5dbe5));
+}
+
+.bible-context-action-group { gap: 7px; }
+
+.bible-context-mic,
+.bible-context-expand,
+.bible-context-close,
+.bible-context-resize {
+  justify-content: center;
+  flex: none;
+  border: 1px solid var(--pro-border, var(--input-border, #d5dbe5));
+  color: var(--pro-text, var(--text-main, #172033));
+  background: var(--pro-surface-2, var(--bg-light, #f3f5f8));
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 150ms ease;
+}
+
+.bible-context-mic {
+  min-height: 38px;
+  gap: 8px;
+  padding: 0 13px;
+  border-color: var(--pro-accent, var(--primary, #2f5bd8));
+  border-radius: 10px;
+  color: var(--pro-accent-contrast, #fff);
+  background: var(--pro-accent, var(--primary, #2f5bd8));
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bible-context-mic.is-listening {
+  color: #fff;
+  border-color: var(--error, #dc3545);
+  background: var(--error, #dc3545);
+}
+
+.bible-context-mic:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.bible-context-expand {
+  min-height: 38px;
+  gap: 8px;
+  padding: 0 12px;
+  border-color: color-mix(in srgb, var(--pro-accent, var(--primary, #2f5bd8)) 40%, var(--pro-border, #d5dbe5));
+  border-radius: 10px;
+  color: var(--pro-accent, var(--primary, #2f5bd8));
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bible-context-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--pro-muted, var(--text-secondary, #64748b));
+}
+
+.bible-context-mic:hover:not(:disabled),
+.bible-context-expand:hover,
+.bible-context-close:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.bible-context-mic:focus-visible,
+.bible-context-expand:focus-visible,
+.bible-context-close:focus-visible,
+.bible-context-drag:focus-visible,
+.bible-context-resize:focus-visible {
+  outline: 2px solid var(--pro-accent, var(--primary, #2f5bd8));
+  outline-offset: 3px;
+}
+
+.bible-context-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  width: 25px;
+  height: 25px;
+  border: 0;
+  border-radius: 6px 0 12px;
+  color: var(--pro-muted, var(--text-secondary, #64748b));
+  background: transparent;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.bible-context-resize:hover { color: var(--pro-accent, var(--primary, #2f5bd8)); }
+
+@keyframes bible-context-enter {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes bible-context-pulse {
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--error, #dc3545) 18%, transparent); }
+}
+
+@media (max-width: 639px) {
+  .bible-context-bar {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 20px);
+    height: 218px;
+    min-height: 156px;
+    padding: 11px 11px 12px;
+    border-radius: 15px;
+  }
+
+  .bible-context-bar.is-positioned {
+    max-width: calc(100vw - 16px);
+    border-radius: 14px;
+  }
+
+  .bible-context-top { margin-bottom: 3px; }
+  .bible-context-drag { gap: 6px; font-size: 9px; }
+  .bible-context-status { font-size: 10px; }
+  .bible-context-reference { font-size: 18px; }
+  .bible-context-verse { font-size: 12px; }
+  .bible-context-mic { width: 40px; padding: 0; }
+  .bible-context-mic span { display: none; }
+  .bible-context-expand { padding: 0 10px; }
+}
+
+@media (max-width: 360px) {
+  .bible-context-bar { width: calc(100vw - 12px); padding-inline: 8px; }
+  .bible-context-top, .bible-context-actions { gap: 6px; }
+  .bible-context-expand { gap: 5px; padding-inline: 7px; font-size: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bible-context-bar,
+  .bible-context-status.is-listening .bible-context-status-dot {
+    animation: none;
+  }
+}

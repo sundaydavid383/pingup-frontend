@@ -1,5 +1,6 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { getIceServers } from "../utils/iceServers";
+import { classifyMediaError, mediaGuidance } from "../utils/mediaPermissions";
 
 /**
  * useWebRTC — one RTCPeerConnection per call, everything ref-based so callbacks
@@ -57,13 +58,16 @@ const useWebRTC = ({ socket, onRemoteStream, onConnectionState, onError }) => {
       return stream;
     })().catch((err) => {
       mediaPromiseRef.current = null;
-      const message =
-        err.name === "NotAllowedError"
-          ? "Microphone/camera permission was denied. Allow it in your browser to make calls."
-          : err.name === "NotFoundError"
-          ? "No microphone was found on this device."
-          : "Couldn't access your microphone/camera.";
-      cbRef.current.onError?.({ code: "MEDIA", message });
+      // Hand the caller a reason, not just a sentence: the UI turns it into
+      // the actual unblocking steps for this browser.
+      const needsVideo = callType === "video";
+      const reason = classifyMediaError(err, { needsVideo });
+      cbRef.current.onError?.({
+        code: "MEDIA",
+        reason,
+        video: needsVideo,
+        message: mediaGuidance(reason, { video: needsVideo }).title,
+      });
       throw err;
     });
     return mediaPromiseRef.current;

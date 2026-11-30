@@ -1,0 +1,140 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Floating mini video player — the card that keeps a feed video going
+   after it scrolls out of view.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.gvp {
+  position: fixed;
+  z-index: 1400;
+  border-radius: 16px;
+  overflow: hidden;
+  background: rgba(10, 13, 22, .96);
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow:
+    0 24px 60px -18px rgba(0, 0, 0, .7),
+    0 2px 10px rgba(0, 0, 0, .35),
+    inset 0 1px 0 rgba(255, 255, 255, .07);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  animation: gvp-in .26s cubic-bezier(.22, 1, .36, 1);
+}
+.gvp:active { cursor: grabbing; }
+
+@keyframes gvp-in {
+  from { opacity: 0; transform: translateY(14px) scale(.94); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* Drag affordance across the top edge. */
+.gvp-grip {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, .3);
+  background: linear-gradient(180deg, rgba(0, 0, 0, .5), transparent);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.gvp-close {
+  position: absolute;
+  top: 6px; right: 6px;
+  width: 26px; height: 26px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(8, 11, 20, .72);
+  color: #fff;
+  display: grid; place-items: center;
+  cursor: pointer;
+  z-index: 5;
+  transition: background .15s ease, transform .12s ease;
+}
+.gvp-close:hover { background: #dc2626; transform: scale(1.1); }
+.gvp-close:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+.gvp-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #06080f;
+  cursor: pointer;
+}
+.gvp-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.gvp-paused-badge {
+  position: absolute;
+  inset: 0;
+  display: grid; place-items: center;
+  color: #fff;
+  background: rgba(6, 8, 15, .4);
+  pointer-events: none;
+}
+
+/* Thin progress line between the frame and the controls. */
+.gvp-bar {
+  position: relative;
+  height: 3px;
+  background: rgba(255, 255, 255, .14);
+}
+.gvp-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--gvp-progress, 0%);
+  background: var(--primary, #2f5bd8);
+  transition: width .25s linear;
+}
+
+.gvp-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 6px 6px;
+}
+
+.gvp-btn {
+  flex-shrink: 0;
+  width: 30px; height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #e8ebf5;
+  display: grid; place-items: center;
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.gvp-btn:hover { background: rgba(255, 255, 255, .13); }
+.gvp-btn:focus-visible { outline: 2px solid var(--primary, #2f5bd8); outline-offset: 1px; }
+
+.gvp-label {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  color: rgba(255, 255, 255, .64);
+  font: 500 11.5px/1.3 var(--pro-font, Inter, sans-serif);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gvp-label strong { color: #fff; font-weight: 600; }
+
+/* Width comes from JS so it always agrees with the drag clamp. */
+@media (max-width: 420px) {
+  .gvp { border-radius: 14px; }
+  .gvp-label { font-size: 11px; }
+  .gvp-btn { width: 32px; height: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gvp { animation: none; }
+  .gvp-bar-fill { transition: none; }
+}

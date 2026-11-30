@@ -13,7 +13,7 @@ const ChatboxHeader = ({ sidebarOpen, sidebarWidth = 240, children }) => {
     height: "60px",
     width: "100%",
     maxWidth: "100%",
-    overflow: "hidden",
+    overflow: "visible",
   };
 
   return (

@@ -2,15 +2,18 @@ import React, { useState, useEffect, useMemo } from "react";
 import ChatBox from "../pages/ChatBox.jsx";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import moment from "moment";
-import { MessageSquare, ImageIcon, Mic, Search, X, Compass, Phone, Video, CheckCheck, WifiOff, Users, Plus, Link2 } from "lucide-react";
+import { MessageSquare, ImageIcon, Mic, Search, X, Compass, Phone, Video, CheckCheck, WifiOff, Users, Plus, Link2, FileText } from "lucide-react";
 import ProfileAvatar from "../component/shared/ProfileAvatar";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
+import useCall from "../hooks/useCall";
 import { useMessageSeen } from "../../MessageSeenContext";
 import { useGroups } from "../context/GroupsContext";
+import Tooltip from "../component/shared/Tooltip";
 import GroupChat from "../component/groups/GroupChat";
 import GroupAvatar from "../component/groups/GroupAvatar";
 import CreateGroupModal from "../component/groups/CreateGroupModal";
+import axiosBase from "../utils/axiosBase";
 import "../styles/groups.css";
 
 const Messages = () => {
@@ -20,6 +23,7 @@ const Messages = () => {
   const tab = params.get("tab") === "groups" ? "groups" : "chats";
   const [activeGroupId, setActiveGroupId] = useState(() => params.get("group"));
   const [creating, setCreating] = useState(false);
+  const [callHistory, setCallHistory] = useState([]);
   const { groups, loading: groupsLoading, failed: groupsFailed, totalUnread: groupUnread } = useGroups();
   const setTab = (t) => {
     const next = new URLSearchParams(params);
@@ -37,8 +41,52 @@ const Messages = () => {
     return t ? groups.filter((g) => g.name.toLowerCase().includes(t)) : groups;
   }, [groups, searchTerm]);
   const { user } = useAuth();
-  const { socket, onlineUsers } = useSocket();
+  const { socket, onlineUsers, isOnline } = useSocket();
+  const { initiateAudioCall, initiateVideoCall } = useCall();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!user?._id) return undefined;
+    let active = true;
+    const refresh = () => axiosBase.get("/api/calls/history", { params: { limit: 100 } })
+      .then(({ data }) => {
+        if (active) setCallHistory(Array.isArray(data?.calls) ? data.calls : []);
+      })
+      .catch((error) => {
+        if (active) console.error("Unable to load recent call history:", error);
+      });
+    const refreshAfterCall = () => {
+      window.setTimeout(() => {
+        if (active) refresh();
+      }, 700);
+    };
+
+    refresh();
+    const callEvents = ["callCancelled", "callRejectedAck", "callEndedAck"];
+    callEvents.forEach((event) => socket?.on(event, refreshAfterCall));
+    return () => {
+      active = false;
+      callEvents.forEach((event) => socket?.off(event, refreshAfterCall));
+    };
+  }, [socket, user?._id]);
+
+  const missedCallsByUser = useMemo(() => {
+    const calls = new Map();
+    callHistory.forEach((call) => {
+      const receiverId = call.receiver?._id || call.receiver;
+      const caller = call.initiator;
+      const callerId = caller?._id || caller;
+      if (
+        call.status === "missed" &&
+        String(receiverId) === String(user?._id) &&
+        callerId &&
+        !calls.has(String(callerId))
+      ) {
+        calls.set(String(callerId), call);
+      }
+    });
+    return calls;
+  }, [callHistory, user?._id]);
 
   const {
     conversations,
@@ -130,8 +178,12 @@ const handleOpenChat = (userId) => {
   };
 
   const previewOf = (last) => {
-    if (last.message_type === "image") return <><ImageIcon size={13} /><span>Photo</span></>;
-    if (last.message_type === "audio") return <><Mic size={13} /><span>Voice message</span></>;
+    const type = last.message_type || last.type;
+    if (type === "image") return <><ImageIcon size={13} /><span>Photo</span></>;
+    if (type === "audio") return <><Mic size={13} /><span>Voice message</span></>;
+    if (type === "video") return <><Video size={13} /><span>Video</span></>;
+    if (type === "file") return <><FileText size={13} /><span>Document</span></>;
+    if (type === "meeting") return <><Video size={13} /><span>Meeting invite</span></>;
     return <span>{last.text}</span>;
   };
 
@@ -273,6 +325,7 @@ const handleOpenChat = (userId) => {
             const other = convo.otherUser;
             if (!other) return null;
             const last = convo.lastMessage;
+            const missedCall = missedCallsByUser.get(String(other._id));
             const unread = unreadCountsMap[convo._id] || 0;
             const active = activeChatId === other._id;
             return (
@@ -287,6 +340,7 @@ const handleOpenChat = (userId) => {
                 <div className="mx-avatar">
                   <ProfileAvatar
                     user={{
+                      _id: other._id,
                       name: other.name || "User",
                       profilePicUrl: other.profile_picture || other.profilePicUrl,
                       profilePicBackground: other.profilePicBackground,
@@ -305,7 +359,12 @@ const handleOpenChat = (userId) => {
                   </div>
                   <div className="mx-bottom">
                     <span className="mx-preview">
-                      {last ? (
+                      {missedCall ? (
+                        <span className="mx-call-missed">
+                          {missedCall.type === "video" ? <Video size={13} /> : <Phone size={13} />}
+                          Missed {missedCall.type === "video" ? "video" : "voice"} call
+                        </span>
+                      ) : last ? (
                         <>
                           {String(last.from_user_id) === String(user._id) && <span className="mx-you">You:</span>}
                           {previewOf(last)}
@@ -314,6 +373,34 @@ const handleOpenChat = (userId) => {
                         <span>No messages yet</span>
                       )}
                     </span>
+                    {missedCall && (
+                      <Tooltip content={isOnline ? "Call back" : "No internet connection"} disabled={!isOnline}>
+                        <button
+                          type="button"
+                          className="mx-callback"
+                          disabled={!isOnline}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                          }}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (!isOnline) return;
+                            const caller = missedCall.initiator;
+                            const name = caller?.name || other.name || other.username || "Contact";
+                            const image = caller?.profilePicUrl || caller?.profile_picture || other.profile_picture || null;
+                            if (missedCall.type === "video") {
+                              initiateVideoCall(other._id, name, image);
+                            } else {
+                              initiateAudioCall(other._id, name, image);
+                            }
+                          }}
+                          aria-label={`Call back ${other.name || other.username}`}
+                        >
+                          <Phone size={13} />
+                          <span>Call back</span>
+                        </button>
+                      </Tooltip>
+                    )}
                     {unread > 0 && <span className="pro-badge">{unread > 99 ? "99+" : unread}</span>}
                   </div>
                 </div>

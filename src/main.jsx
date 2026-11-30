@@ -14,6 +14,7 @@ import { ThemeProvider } from './context/ThemeContext.jsx';
 import { NotificationProvider } from './context/NotificationContext.jsx';
 import { AudioPlayerProvider } from "./context/AudioPlayerContext";
 import { GlobalVideoProvider } from "./context/GlobalVideoContext";
+import { OverlayProvider } from "./context/OverlayContext";
 import { TTSProvider } from "./context/TTSContext";
 import { CallProvider } from "./context/CallContext";
 import { PipModalProvider } from "./context/PipModalContext";
@@ -40,15 +41,20 @@ createRoot(document.getElementById('root')).render(
                   <MessageSeenProvider>
                     <ThemeProvider>
                       <BrowserRouter>
-                        <AudioPlayerProvider>
-                          <GlobalVideoProvider>
-                            <PipModalProvider>
-                              <TaskTableProvider>
-                                <App />
-                              </TaskTableProvider>
-                            </PipModalProvider>
-                          </GlobalVideoProvider>
-                        </AudioPlayerProvider>
+                        {/* Decides which overlay owns the screen, so the
+                            scripture sheet, the mini players, the page guide
+                            and a live call can't all paint at once. */}
+                        <OverlayProvider>
+                          <AudioPlayerProvider>
+                            <GlobalVideoProvider>
+                              <PipModalProvider>
+                                <TaskTableProvider>
+                                  <App />
+                                </TaskTableProvider>
+                              </PipModalProvider>
+                            </GlobalVideoProvider>
+                          </AudioPlayerProvider>
+                        </OverlayProvider>
                       </BrowserRouter>
                     </ThemeProvider>
                   </MessageSeenProvider>

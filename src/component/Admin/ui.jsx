@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { X, ChevronLeft, ChevronRight } from "lucide-react";
 import axiosBase from "../../utils/axiosBase";
+import ProfileAvatar from "../shared/ProfileAvatar";
 
 /* ── Data ── */
 export function useAdminQuery(url, params = {}) {
@@ -96,15 +97,9 @@ export const Trend = ({ value, suffix = "vs previous period" }) => {
 
 export const Badge = ({ tone = "dim", children }) => <span className={`ad-badge ad-badge-${tone}`}>{children}</span>;
 
-export const Avatar = ({ user, size = 34 }) => {
-  const name = user?.name || "?";
-  const ini = name.split(" ").map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
-  return user?.profilePicUrl ? (
-    <img src={user.profilePicUrl} alt="" className="ad-avatar" style={{ width: size, height: size }} />
-  ) : (
-    <span className="ad-avatar ad-avatar-fb" style={{ width: size, height: size, background: user?.profilePicBackground || "var(--ad-hover)", fontSize: size * 0.38 }}>{ini}</span>
-  );
-};
+export const Avatar = ({ user, size = 34 }) => (
+  <ProfileAvatar user={user} size={size} />
+);
 
 export const Empty = ({ icon: Icon, title, text }) => (
   <div className="ad-empty">

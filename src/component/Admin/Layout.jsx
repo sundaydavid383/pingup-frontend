@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import { useAdmin } from "./AdminGate";
 import axiosBase from "../../utils/axiosBase";
+import PageGuide from "../shared/PageGuide";
+import ProfileAvatar from "../shared/ProfileAvatar";
 
 const NAV = [
   { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
@@ -20,7 +22,6 @@ const NAV = [
   { to: "/admin/settings", label: "System", icon: Settings },
 ];
 
-const initials = (n = "") => n.split(" ").map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
 
 export default function AdminLayout() {
   const admin = useAdmin();
@@ -67,7 +68,7 @@ export default function AdminLayout() {
 
         <div className="ad-side-foot">
           <div className="ad-me">
-            {admin?.profilePicUrl ? <img src={admin.profilePicUrl} alt="" /> : <span>{initials(admin?.name)}</span>}
+            <ProfileAvatar user={admin} size={34} />
             <div style={{ minWidth: 0 }}>
               <div className="ad-me-name">{admin?.name}</div>
               <div className="ad-me-role">{admin?.role}</div>
@@ -83,6 +84,7 @@ export default function AdminLayout() {
       </aside>
 
       <main className="ad-main">
+        <PageGuide />
         <Outlet />
       </main>
     </div>

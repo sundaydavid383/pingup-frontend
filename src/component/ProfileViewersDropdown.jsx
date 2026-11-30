@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Eye, ChevronDown } from "lucide-react"; // React icons
+import ProfileAvatar from "./shared/ProfileAvatar";
 
 const ProfileViewersDropdown = ({ viewers = [], totalViews = 0 }) => {
   const [open, setOpen] = useState(false);
@@ -43,11 +44,7 @@ const ProfileViewersDropdown = ({ viewers = [], totalViews = 0 }) => {
                 to={`/profile/${viewer._id}`}
                 className="flex items-center gap-2 p-2 hover:bg-gray-100 transition"
               >
-                <img
-                  src={viewer.profilePicUrl || ""}
-                  alt={viewer.username}
-                  className="w-8 h-8 rounded-full object-cover"
-                />
+                <ProfileAvatar user={viewer} size={32} />
                 <div className="flex flex-col">
                   <span className="text-sm font-medium">{viewer.name || viewer.username}</span>
                   <span className="text-xs text-gray-500">@{viewer.username}</span>

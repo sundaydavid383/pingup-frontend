@@ -1,5 +1,5 @@
 // ScriptureContext.jsx - Global Scripture State for Hybrid Modal/Page
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 const ScriptureContext = createContext(null);
@@ -8,6 +8,18 @@ const ScriptureContext = createContext(null);
 export const ScriptureProvider = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
+  const activeBibleToolRef = useRef(null);
+  const bibleControlsRef = useRef({});
+  const [activeBibleTool, setActiveBibleTool] = useState(null);
+  const [voiceNoteModalOpenState, setVoiceNoteModalOpenState] = useState(false);
+  const [guidanceModals, setGuidanceModals] = useState({});
+  const isGuidanceModalOpen = Object.values(guidanceModals).some(Boolean);
+
+  const setGuidanceModalOpen = useCallback((id, isOpen) => {
+    setGuidanceModals((current) => (
+      current[id] === isOpen ? current : { ...current, [id]: isOpen }
+    ));
+  }, []);
   
   // Scripture state
   const [scriptureState, setScriptureState] = useState({
@@ -34,6 +46,66 @@ export const ScriptureProvider = ({ children }) => {
   // Check if we're on a scripture route
   const isScriptureRoute = location.pathname.startsWith('/scriptures') || 
                            location.pathname.startsWith('/bible');
+
+  const claimBibleTool = useCallback((tool, details = {}, controls = {}) => {
+    if (tool === "voice" && voiceNoteModalOpenState) {
+      controls.stop?.();
+      return false;
+    }
+
+    const previous = activeBibleToolRef.current;
+    if (previous && previous.tool !== tool) {
+      bibleControlsRef.current[previous.tool]?.stop?.();
+    }
+
+    bibleControlsRef.current[tool] = controls;
+    const next = { ...details, tool };
+    activeBibleToolRef.current = next;
+    setActiveBibleTool(next);
+    return true;
+  }, [voiceNoteModalOpenState]);
+
+  const updateBibleTool = useCallback((tool, updates) => {
+    const current = activeBibleToolRef.current;
+    if (!current || current.tool !== tool) return;
+    const next = { ...current, ...updates };
+    activeBibleToolRef.current = next;
+    setActiveBibleTool(next);
+  }, []);
+
+  const isBibleToolActive = useCallback(
+    (tool) => activeBibleToolRef.current?.tool === tool,
+    []
+  );
+
+  const closeBibleTool = useCallback(() => {
+    const current = activeBibleToolRef.current;
+    if (!current) return;
+    bibleControlsRef.current[current.tool]?.stop?.();
+    activeBibleToolRef.current = null;
+    setActiveBibleTool(null);
+  }, []);
+
+  const setVoiceNoteModalOpen = useCallback((isOpen) => {
+    setVoiceNoteModalOpenState(isOpen);
+    if (isOpen) closeBibleTool();
+  }, [closeBibleTool]);
+
+  const expandBibleTool = useCallback(() => {
+    const current = activeBibleToolRef.current;
+    if (!current) return;
+    navigate(current.route || (current.tool === "voice" ? "/scriptures" : "/bible"));
+  }, [navigate]);
+
+  const toggleBibleMic = useCallback(() => {
+    const current = activeBibleToolRef.current;
+    if (!current) return;
+    if (current.tool === "voice") {
+      bibleControlsRef.current.voice?.toggleMic?.();
+      return;
+    }
+    navigate("/scriptures");
+  }, [navigate]);
 
   // Update scripture state
   const updateScriptureState = useCallback((updates) => {
@@ -144,6 +216,17 @@ export const ScriptureProvider = ({ children }) => {
 
   const value = {
     scriptureState,
+    activeBibleTool,
+    voiceNoteModalOpen: voiceNoteModalOpenState,
+    setVoiceNoteModalOpen,
+    isGuidanceModalOpen,
+    setGuidanceModalOpen,
+    claimBibleTool,
+    updateBibleTool,
+    isBibleToolActive,
+    closeBibleTool,
+    expandBibleTool,
+    toggleBibleMic,
     updateScriptureState,
     openScripture,
     closeScripture,

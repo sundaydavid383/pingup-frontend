@@ -39,7 +39,7 @@ export default function IntroModal({ onComplete }) {
 }
 
   return (
-    <div className="modal-overlay">
+    <div className="modal-overlay voice-bible-intro">
       <div className="modal-container">
         <div className={`modal-content slide-${direction}`} key={step}>
 <div className="flex items-start gap-3">

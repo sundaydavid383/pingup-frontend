@@ -75,6 +75,26 @@ export function stopRingtone() {
   if (navigator.vibrate) navigator.vibrate(0);
 }
 
+/**
+ * A short alert chime for something arriving while the app is open.
+ * Synthesised like the ringtones, so there's no asset to load or 404.
+ *
+ * @param {"message"|"notify"} kind
+ */
+export function playChime(kind = "notify") {
+  const c = audioCtx();
+  if (!c) return;
+  const t = c.currentTime + 0.01;
+  if (kind === "message") {
+    // Two quick rising notes — reads as "someone said something".
+    tone([880], t, 0.09, 0.12);
+    tone([1174.66], t + 0.1, 0.12, 0.1);
+  } else {
+    // Single soft bell for activity (comments, follows, announcements).
+    tone([987.77, 1318.51], t, 0.18, 0.08);
+  }
+}
+
 /** Browsers only allow audio after a user gesture — unlock on first tap. */
 export function primeAudioOnGesture() {
   const unlock = () => {

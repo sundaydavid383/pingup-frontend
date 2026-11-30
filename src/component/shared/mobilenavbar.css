@@ -197,20 +197,21 @@
 }
 
 /* ══════════════════════════════════════════════════════
-   Dark mode adaptation (if your app supports it)
+   Dark mode — keyed to the chosen theme (html[data-mode]), not the
+   device's prefers-color-scheme, so the bar can't go dark while the rest
+   of the app is light. "Match device" maps the system setting onto
+   data-mode, so that case is still covered.
    ══════════════════════════════════════════════════════ */
-@media (prefers-color-scheme: dark) {
-  .mobile-navbar {
-    background: rgba(14, 26, 64, 0.82);
-    border-top-color: rgba(var(--primary-rgb), 0.22);
-    box-shadow:
-      0 -1px 0 rgba(255, 255, 255, 0.05) inset,
-      0 -8px 32px rgba(0, 0, 0, 0.3),
-      0 -2px 12px rgba(0, 0, 0, 0.2);
-  }
-  .mobile-navbar-badge {
-    border-color: rgba(14, 26, 64, 0.85);
-  }
+html[data-mode="dark"] .mobile-navbar {
+  background: color-mix(in srgb, var(--pro-surface) 88%, transparent);
+  border-top-color: rgba(var(--primary-rgb), 0.22);
+  box-shadow:
+    0 -1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 -8px 32px rgba(0, 0, 0, 0.3),
+    0 -2px 12px rgba(0, 0, 0, 0.2);
+}
+html[data-mode="dark"] .mobile-navbar-badge {
+  border-color: var(--pro-surface);
 }
 
 /* Keep in sync with MOBILE_MAX in src/constants/breakpoints.js */

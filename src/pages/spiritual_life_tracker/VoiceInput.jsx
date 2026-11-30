@@ -2,6 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef,
 import { MonitorX } from "lucide-react";
 import MicButton from "./MicButton";
 import { useTTS } from "../../context/TTSContext";
+import { useScripture } from "../../context/ScriptureContext";
 
 // Hands-free voice search using the browser's built-in speech recognition.
 //
@@ -12,13 +13,19 @@ import { useTTS } from "../../context/TTSContext";
 // The session ends by itself when the user would expect it to:
 //   • they say "stop", "stop listening", "that's all", "thank you", "goodbye"…
 //   • nobody speaks for a while (QUIET_STRIKES silent turns in a row)
-//   • they leave the page or switch to another app/tab
+//   • they switch to another app/tab
 //   • they tap the mic
 //
 // Tapping the mic while a verse is being read stops the reading and listens.
 
 const QUIET_STRIKES = 3;     // ≈ 20s of silence (browsers time out ~6–8s per turn)
 const RESTART_DELAY_MS = 350;
+// How long the speaker may pause mid-sentence before we treat it as "done".
+// The browser's own end-of-speech detection fires after ~1s, which cut people
+// off while they were still thinking — so we keep the mic open ourselves.
+// This is the WHOLE budget: the search fires 3s after the last word the user
+// actually said, not 3s after the engine's last event (see `sameWords`).
+const SILENCE_MS = 3000;
 
 const END_PHRASES =
   /^(stop|stop listening|stop it|that'?s (all|it)|that is (all|it)|thank you|thanks|thank you jesus|goodbye|bye|good bye|turn (it )?off|switch off|i'?m done|i am done|done|exit|close|end|amen)$/i;
@@ -44,7 +51,18 @@ const speechLang = () => {
 const clean = (t) =>
   String(t || "").replace(/\b(um+|uh+|erm|hmm+)\b[,.]?/gi, " ").replace(/\s+/g, " ").trim();
 
-const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy, statusMessage, disabled }, ref) => {
+// Compare two transcripts by their words alone. The engine re-emits what it
+// has already sent: Android Chrome resends earlier results in continuous
+// mode, and the final result restates the interim one with capitals and
+// punctuation added a second or two AFTER the speaker stopped talking. Those
+// echoes are not new speech, so they must not restart the silence clock —
+// counting them as new words is what stretched the intended 3s pause out to
+// roughly 6s before a search actually ran.
+const wordsOf = (t) =>
+  String(t || "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim();
+const sameWords = (a, b) => wordsOf(a) === wordsOf(b);
+
+const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, onStateChange, busy, statusMessage, disabled }, ref) => {
   const supported = !!getSpeechRecognition();
   const [unsupported, setUnsupported] = useState(!supported); // also set if the engine fails at runtime
   const [session, setSession] = useState(false);   // hands-free mode on?
@@ -52,6 +70,7 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
   const [note, setNote] = useState("");            // why the session ended, etc.
   const [liveText, setLiveText] = useState("");
   const { speakingRef } = useTTS();
+  const { voiceNoteModalOpen } = useScripture();
 
   const sessionRef = useRef(false);
   sessionRef.current = session;
@@ -59,11 +78,26 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
   const quietRef = useRef(0);          // consecutive turns with no speech
   const heardOnceRef = useRef(false);  // recognition has worked at least once this page load
   const restartTimer = useRef(null);
-  const cbRef = useRef({ onTranscript, onLiveText, onBeforeListen });
-  cbRef.current = { onTranscript, onLiveText, onBeforeListen };
+  const searchTimer = useRef(null);    // waits out the pause before searching
+  const cbRef = useRef({ onTranscript, onLiveText, onBeforeListen, onStateChange });
+  cbRef.current = { onTranscript, onLiveText, onBeforeListen, onStateChange };
+
+  // Mute the mic for the session without ending it: the loop keeps the session
+  // alive but stops listening, so the user can think/read without tapping stop
+  // and start again.
+  const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
+  mutedRef.current = muted;
+
+  useEffect(() => {
+    cbRef.current.onStateChange?.({ session, stage, liveText, unsupported });
+  }, [session, stage, liveText, unsupported]);
+
+
 
   const endSession = useCallback((message = "") => {
     clearTimeout(restartTimer.current);
+    clearTimeout(searchTimer.current);
     setSession(false);
     sessionRef.current = false;
     quietRef.current = 0;
@@ -71,9 +105,15 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
     recognitionRef.current = null;
     setStage("idle");
     setLiveText("");
+    setMuted(false);
     setNote(message);
   }, []);
 
+    useEffect(() => {
+    if (voiceNoteModalOpen && sessionRef.current) {
+      endSession();
+    }
+  }, [voiceNoteModalOpen, endSession]);
   const fail = useCallback((code) => {
     endSession();
     setNote(ERRORS[code] || ERRORS.failed);
@@ -88,25 +128,53 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
 
     const recognition = new SR();
     recognition.lang = speechLang();
-    recognition.continuous = false;
+    // continuous: the browser keeps listening through short pauses; we decide
+    // when the user has finished (SILENCE_MS after their last word).
+    recognition.continuous = true;
     recognition.interimResults = true;
     let finalText = "";
     let latest = "";
     let handled = false;
+    let silenceTimer = null;
+    let lastHeardAt = 0;
+    let lastWords = "";
+    // Always schedule relative to the last real word, so repeated calls can
+    // only ever shorten the remaining wait — never push the deadline out.
+    const finishAfterSilence = () => {
+      clearTimeout(silenceTimer);
+      const remaining = Math.max(0, SILENCE_MS - (Date.now() - lastHeardAt));
+      silenceTimer = setTimeout(() => {
+        try { recognition.stop(); } catch { /* already stopped */ }
+      }, remaining);
+    };
 
     recognition.onresult = (e) => {
       heardOnceRef.current = true;
+      // Rebuild from every result each time (not just the new ones): Android
+      // Chrome re-sends earlier results in continuous mode, which would
+      // otherwise duplicate words.
+      let finals = "";
       let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + " ";
+      for (let i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finals += e.results[i][0].transcript + " ";
         else interim += e.results[i][0].transcript;
       }
+      finalText = finals;
       latest = clean(finalText + interim);
       setLiveText(latest);
       cbRef.current.onLiveText?.(latest);
+      // Only genuinely new words reset the 3s clock. An echo of what we
+      // already have (a resend, or the final result re-punctuating the
+      // interim one) leaves the existing deadline where it is.
+      if (latest && !sameWords(latest, lastWords)) {
+        lastWords = latest;
+        lastHeardAt = Date.now();
+        finishAfterSilence();
+      }
     };
 
     recognition.onerror = (e) => {
+      clearTimeout(silenceTimer);
       handled = true;
       recognitionRef.current = null;
       const err = e.error;
@@ -142,6 +210,7 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
     };
 
     recognition.onend = async () => {
+      clearTimeout(silenceTimer);
       recognitionRef.current = null;
       if (handled || !sessionRef.current) return;
       const text = clean(finalText) || latest;
@@ -159,12 +228,27 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
         return;
       }
 
-      setStage("searching");
-      try {
-        await cbRef.current.onTranscript?.(text);
-      } finally {
-        setLiveText("");
-        setStage((s) => (s === "searching" ? "idle" : s)); // loop resumes once reading finishes
+      // The browser often fires `onend` after only ~1.5s of silence, which cut
+      // people off mid-thought. Wait out the REMAINDER of the 3s since the
+      // last real word — so the search runs exactly SILENCE_MS after the user
+      // stopped speaking whether the engine stopped early or we stopped it.
+      const wait = Math.max(0, SILENCE_MS - (Date.now() - (lastHeardAt || Date.now())));
+      const run = async () => {
+        if (!sessionRef.current) return;
+        setStage("searching");
+        try {
+          await cbRef.current.onTranscript?.(text);
+        } finally {
+          setLiveText("");
+          setStage((s) => (s === "searching" ? "idle" : s)); // loop resumes once reading finishes
+        }
+      };
+      if (wait > 0) {
+        setStage("listening"); // keep showing "listening" while we wait out the pause
+        clearTimeout(searchTimer.current);
+        searchTimer.current = setTimeout(run, wait);
+      } else {
+        run();
       }
     };
 
@@ -178,53 +262,74 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
   }, [endSession, fail, speakingRef]);
 
   // The loop: whenever a session is on, nothing is being searched or read
-  // aloud, and we're not already listening → start the next turn.
+  // aloud, we're not muted, and we're not already listening → start the next turn.
   useEffect(() => {
-    if (!session || stage !== "idle" || busy) return;
+    if (!session || stage !== "idle" || busy || muted) return;
     clearTimeout(restartTimer.current);
     restartTimer.current = setTimeout(listenOnce, RESTART_DELAY_MS);
     return () => clearTimeout(restartTimer.current);
-  }, [session, stage, busy, listenOnce]);
+  }, [session, stage, busy, muted, listenOnce]);
 
-  // Switching tab/app or leaving the page ends the session.
+  // Switching away from the browser app ends the microphone session.
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === "hidden" && sessionRef.current) endSession(); };
     document.addEventListener("visibilitychange", onHide);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       clearTimeout(restartTimer.current);
+      clearTimeout(searchTimer.current);
       recognitionRef.current?.abort();
     };
   }, [endSession]);
 
   // ---------- controls ----------
   const startSession = useCallback(() => {
-    if (disabled || unsupported) return;
+    if (disabled || unsupported || voiceNoteModalOpen) return;
     cbRef.current.onBeforeListen?.(); // stop any reading
     setNote("");
     quietRef.current = 0;
+    setMuted(false);
     setSession(true);
     sessionRef.current = true;
     setStage("idle"); // the loop starts listening
-  }, [disabled, unsupported]);
+  }, [disabled, unsupported, voiceNoteModalOpen]);
 
-  const onMicTap = () => {
+  // Mute/unmute the mic for this session without ending it.
+  const toggleMute = useCallback(() => {
+    setMuted((m) => {
+      const next = !m;
+      if (next) {
+        // Going quiet: stop any in-flight turn and any pending search.
+        clearTimeout(restartTimer.current);
+        clearTimeout(searchTimer.current);
+        recognitionRef.current?.abort();
+        recognitionRef.current = null;
+        setLiveText("");
+        setStage("idle");
+      }
+      return next;
+    });
+  }, []);
+
+  const onMicTap = useCallback(() => {
     if (busy === "speaking") {
       // Interrupt the reading and listen right away.
       cbRef.current.onBeforeListen?.();
       if (!session) startSession();
+      else if (muted) toggleMute(); // un-mute so it actually listens
       return;
     }
     if (session) endSession("Mic off. Tap whenever you need me.");
     else startSession();
-  };
+  }, [busy, endSession, session, startSession, muted, toggleMute]);
 
   useImperativeHandle(ref, () => ({
     start: startSession,
     stop: () => endSession(),
     cancel: () => endSession(),
+    toggle: onMicTap,
     isListening: () => stage === "listening",
-  }), [startSession, endSession, stage]);
+  }), [startSession, endSession, stage, onMicTap]);
 
   // ---------- render ----------
   if (unsupported) {
@@ -251,18 +356,21 @@ const VoiceInput = forwardRef(({ onTranscript, onLiveText, onBeforeListen, busy,
 
   const message =
     shownStage === "error" ? note
-      : shownStage === "listening" ? "Listening… speak whenever you're ready"
-        : shownStage === "searching" ? "Searching the scriptures…"
-          : shownStage === "tts" ? (session ? "Reading aloud — I'll listen again when I finish" : "Reading aloud — tap the mic to speak")
-            : session ? "Listening… speak whenever you're ready"
-              : note || statusMessage || "Tap the mic once — I'll keep listening until you say “stop”";
+      : muted && session ? "Mic muted for this session — tap the mic to listen again"
+        : shownStage === "listening" ? "Listening… speak whenever you're ready"
+          : shownStage === "searching" ? "Searching the scriptures…"
+            : shownStage === "tts" ? (session ? "Reading aloud — I'll listen again when I finish" : "Reading aloud — tap the mic to speak")
+              : session ? "Listening… speak whenever you're ready"
+                : note || statusMessage || "Tap the mic once — I'll keep listening until you say “stop”";
 
   return (
     <MicButton
-      listening={listening}
+      listening={listening && !muted}
       session={session}
+      muted={muted}
+      onToggleMute={toggleMute}
       toggleListening={onMicTap}
-      disabled={disabled}
+      disabled={disabled || voiceNoteModalOpen}
       statusMessage={message}
       stage={shownStage}
       liveText={liveText}

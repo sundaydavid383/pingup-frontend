@@ -94,7 +94,7 @@ export default function StoriesBar() {
   const handleViewStoryClick = (story) => setViewStory(story);
 
   return (
-    <div className="relative group w-full lg:max-w-2xl mx-auto px-2">
+    <div className="relative group w-full lg:max-w-2xl mx-auto px-2" data-guide-target="home-stories">
       
       {/* ⬅️ Previous Button */}
       <button 

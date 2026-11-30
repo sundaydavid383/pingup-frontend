@@ -10,7 +10,8 @@ import "../component/shared/mobilenavbar.css";
 import { useTaskTable } from '../context/TaskTableContext';
 import { useSupportChat } from '../context/SupportChatContext';
 import useMediaQuery from '../hooks/useMediaQuery';
-import { MOBILE_QUERY } from '../constants/breakpoints';
+import { MOBILE_QUERY, COMPACT_SIDEBAR_QUERY } from '../constants/breakpoints';
+import PageGuide from '../component/shared/PageGuide';
 
 const Layout = () => {
   const { user, sidebarOpen, setSidebarOpen } = useAuth();
@@ -18,16 +19,24 @@ const Layout = () => {
   const { taskTableOpen } = useTaskTable();
   const { supportOpen } = useSupportChat();
   const isMobile = useMediaQuery(MOBILE_QUERY);
+  const isCompact = useMediaQuery(COMPACT_SIDEBAR_QUERY);
   const navigate = useNavigate();
 
   const { pathname } = location;
 
   // Pages where the docked sidebar collapses to icons only.
-  const iconOnlySidebar = ['/messages', '/settings', '/profile', '/discover'].some((p) => pathname.startsWith(p));
+  const iconOnlySidebar = isCompact || ['/messages', '/settings', '/profile', '/discover'].some((p) => pathname.startsWith(p));
 
   const hideMobileNavbar =
     taskTableOpen ||
     ['/messages', '/chatbox', '/groups/', '/settings', '/bible', '/discover', '/profile'].some((p) => pathname.startsWith(p) && !pathname.startsWith('/groups/join'));
+
+  // Conversation screens have their own back button in the top-left corner.
+  const isChatScreen = pathname.startsWith('/chatbox') ||
+    (pathname.startsWith('/groups/') && !pathname.startsWith('/groups/join'));
+  // Phones: every other page gets the slim top bar with the menu button, so a
+  // floating button never sits on top of a page title or back arrow.
+  const showTopbar = isMobile && !isChatScreen;
 
   // On mobile the sidebar overlays the page; only a docked sidebar pushes it.
   const contentLeft = !sidebarOpen || isMobile
@@ -50,7 +59,7 @@ return user ? (
       }}
     >
       {/* Phones: a slim top bar holds the menu button, so it never sits on top of page content. */}
-      {isMobile && !hideMobileNavbar && (
+      {showTopbar && (
         <header className="m-topbar">
           <button type="button" className="m-topbar-btn" aria-label="Open menu" onClick={() => setSidebarOpen(true)}>
             <Menu size={20} />
@@ -61,18 +70,12 @@ return user ? (
           </button>
         </header>
       )}
+      <PageGuide />
       <div className="ka-region">
         <KeepAliveOutlet frameClass={!hideMobileNavbar ? 'mobilenav_intervention' : ''} />
       </div>
     </div>
 
-    {/* Group chats have their own back button in that corner. */}
-    {!sidebarOpen && hideMobileNavbar && !pathname.startsWith('/groups/') && (
-      <Menu
-        className="fixed top-1 left-1 z-[50] bg-white rounded-md shadow w-10 h-10 p-2 text-gray-600 sm:hidden cursor-pointer"
-        onClick={() => setSidebarOpen(true)}
-      />
-    )}
   </div>
 ) : (
   <Loading />

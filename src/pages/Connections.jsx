@@ -297,6 +297,7 @@ const Connections = () => {
                         >
                           <ProfileAvatar
                             user={{
+                              _id: u._id,
                               name: u?.name || u?.username || "User",
                               profilePicUrl: u?.profilePicUrl,
                               profilePicBackground: u?.profilePicBackground,

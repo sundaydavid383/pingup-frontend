@@ -4,10 +4,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   X, Mic, MicOff, SwitchCamera, Radio, Eye, Heart, Send, Loader2, Globe, Users, VideoOff,
-  MessageSquare, MessageSquareOff, ChevronDown, Volume2, VolumeX, Clock,
+  MessageSquare, MessageSquareOff, ChevronDown, Volume2, VolumeX, Clock, Pin, Trash2, UserPlus,
 } from "lucide-react";
 import { useLive } from "../../context/LiveContext";
 import { useAuth } from "../../context/AuthContext";
+import { useExclusiveOverlay } from "../../context/OverlayContext";
 import ProfileAvatar from "../shared/ProfileAvatar";
 import ActionNotifier from "../shared/ActionNotifier";
 import "../../styles/live.css";
@@ -129,20 +130,42 @@ function ChatPanel({ host, title, startedAt, isHost, onHeart, onCollapse }) {
           {live.audience.length === 0 && <li className="lv-chat-empty">No one is watching yet. Your connections were notified.</li>}
           {live.audience.map((v) => (
             <li key={v.socketId}>
-              <ProfileAvatar user={{ name: v.name || "Viewer", profilePicUrl: v.profilePicUrl, profilePicBackground: v.profilePicBackground }} size={32} />
+              <ProfileAvatar user={{ _id: v.userId, name: v.name || "Viewer", profilePicUrl: v.profilePicUrl, profilePicBackground: v.profilePicBackground }} size={32} />
               <span>{v.name}</span>
+              {isHost && (
+                <span className="lv-aud-actions">
+                  <button type="button" onClick={() => live.inviteGuest(v.userId)} aria-label={`Invite ${v.name} as a guest`} title="Invite as guest"><UserPlus size={14} /></button>
+                  <button type="button" onClick={() => live.restrictViewer(v.userId)} aria-label={`Mute ${v.name}'s comments`} title="Mute comments"><MicOff size={14} /></button>
+                  <button type="button" onClick={() => { if (window.confirm(`Remove ${v.name} from this live?`)) live.kickViewer(v.userId, false); }} aria-label={`Remove ${v.name}`} title="Remove"><X size={14} /></button>
+                  <button type="button" onClick={() => { if (window.confirm(`Block ${v.name} from rejoining this live?`)) live.kickViewer(v.userId, true); }} aria-label={`Block ${v.name}`} title="Block"><Trash2 size={14} /></button>
+                </span>
+              )}
             </li>
           ))}
         </ul>
       ) : (
         <>
           <div className="lv-pinned">
-            {host && <ProfileAvatar user={{ name: host.name || "Host", profilePicUrl: host.profilePicUrl, profilePicBackground: host.profilePicBackground }} size={34} />}
+            {host && <ProfileAvatar user={{ _id: host._id, name: host.name || "Host", profilePicUrl: host.profilePicUrl, profilePicBackground: host.profilePicBackground }} size={34} />}
             <div className="lv-pinned-text">
               <strong>{title || "Live"}</strong>
               <span>{host?.name}{startedAt ? ` · ${sinceLabel(startedAt)}` : ""}</span>
             </div>
           </div>
+
+          {live.pinnedId && (() => {
+            const pc = live.comments.find((c) => c.id === live.pinnedId);
+            if (!pc) return null;
+            return (
+              <div className="lv-pin-banner">
+                <span className="lv-pin-tag">Pinned</span>
+                <span className="lv-pin-text">{pc.user?.name}: {pc.text}</span>
+                {isHost && (
+                  <button type="button" className="lv-pin-x" onClick={live.unpinComment} aria-label="Unpin comment"><X size={14} /></button>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="lv-chat-body">
             <ul className="lv-msgs" ref={listRef} onScroll={onScroll} aria-live="polite">
@@ -153,8 +176,8 @@ function ChatPanel({ host, title, startedAt, isHost, onHeart, onCollapse }) {
                 c.system ? (
                   <li key={c.id} className="lv-msg-sys">{c.text}</li>
                 ) : (
-                  <li key={c.id} className={`lv-msg${c.isHost ? " is-host" : ""}`}>
-                    <ProfileAvatar user={{ name: c.user?.name || "User", profilePicUrl: c.user?.profilePicUrl, profilePicBackground: c.user?.profilePicBackground }} size={28} />
+                  <li key={c.id} className={`lv-msg${c.isHost ? " is-host" : ""}${c.pinned ? " is-pinned" : ""}`}>
+                    <ProfileAvatar user={{ _id: c.user?._id, name: c.user?.name || "User", profilePicUrl: c.user?.profilePicUrl, profilePicBackground: c.user?.profilePicBackground }} size={28} />
                     <div className="lv-msg-body">
                       <span className="lv-msg-name">
                         {c.user?.name}
@@ -163,6 +186,14 @@ function ChatPanel({ host, title, startedAt, isHost, onHeart, onCollapse }) {
                       </span>
                       <span className="lv-msg-text">{c.text}</span>
                     </div>
+                    {isHost && !c.isHost && (
+                      <span className="lv-msg-actions">
+                        <button type="button" onClick={() => (c.pinned ? live.unpinComment() : live.pinComment(c.id))} aria-label={c.pinned ? "Unpin" : "Pin"} title={c.pinned ? "Unpin" : "Pin"}>
+                          <Pin size={13} />
+                        </button>
+                        <button type="button" onClick={() => live.removeComment(c.id)} aria-label="Remove comment" title="Remove"><Trash2 size={13} /></button>
+                      </span>
+                    )}
                   </li>
                 )
               )}
@@ -194,11 +225,11 @@ function TopBar({ host, title, clock, live, right }) {
   return (
     <div className="lv-top">
       <div className="lv-top-left">
-        {host && (
-          <span className="lv-host-ring">
-            <ProfileAvatar user={{ name: host.name || "Host", profilePicUrl: host.profilePicUrl, profilePicBackground: host.profilePicBackground }} size={38} />
-          </span>
-        )}
+{host && (
+            <span className="lv-host-ring">
+              <ProfileAvatar user={{ _id: host._id, name: host.name || "Host", profilePicUrl: host.profilePicUrl, profilePicBackground: host.profilePicBackground }} size={38} />
+            </span>
+          )}
         <div className="lv-host">
           <strong>{host?.name || "Live"}</strong>
           {title && <span>{title}</span>}
@@ -257,7 +288,7 @@ function Studio() {
             <div className="lv-setup">
               <div className="lv-setup-card">
                 <div className="lv-setup-who">
-                  <ProfileAvatar user={{ name: user?.name || "You", profilePicUrl: user?.profilePicUrl, profilePicBackground: user?.profilePicBackground }} size={40} />
+                  <ProfileAvatar user={{ _id: user?._id, name: user?.name || "You", profilePicUrl: user?.profilePicUrl, profilePicBackground: user?.profilePicBackground }} size={40} />
                   <div>
                     <strong>Go live</strong>
                     <span>Your live video appears at the top of the feed.</span>
@@ -333,7 +364,7 @@ function Player() {
               {watching.stage === "joining" && <><Loader2 size={30} className="lv-spin" /><p>Joining {host?.name ? `${host.name}’s` : "the"} live…</p></>}
               {watching.stage === "ended" && (
                 <div className="lv-ended">
-                  {host && <ProfileAvatar user={{ name: host.name || "Host", profilePicUrl: host.profilePicUrl, profilePicBackground: host.profilePicBackground }} size={64} />}
+                  {host && <ProfileAvatar user={{ _id: host._id, name: host.name || "Host", profilePicUrl: host.profilePicUrl, profilePicBackground: host.profilePicBackground }} size={64} />}
                   <h3>This live video has ended</h3>
                   <p>Thanks for watching{host?.name ? ` ${host.name}` : ""}.</p>
                   <button type="button" className="lv-end" onClick={live.stopWatching}>Close</button>
@@ -373,18 +404,59 @@ function Player() {
             }
           />
           {active && <Hearts />}
+
+          {/* Guest speakers' video (relayed by the host) */}
+          {active && Object.keys(live.guestStreams || {}).length > 0 && (
+            <div className="lv-guests">
+              {Object.entries(live.guestStreams).map(([gid, stream]) => {
+                const g = (live.guests || []).find((x) => String(x.userId) === String(gid));
+                return (
+                  <div key={gid} className="lv-guest-tile">
+                    <Video stream={stream} muted className="lv-video" />
+                    {g?.name && <span className="lv-guest-name">{g.name}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {watching.asGuest && (
+            <button type="button" className="lv-guest-leave" onClick={live.leaveGuest}>Leave speaker</button>
+          )}
         </section>
 
         {active && chatOpen && (
           <ChatPanel host={host} title={info?.title} startedAt={info?.startedAt} onHeart={live.sendHeart} onCollapse={() => setChatOpen(false)} />
         )}
       </div>
+
+      {live.guestInvite && (
+        <div className="lv-confirm">
+          <div className="lv-guest-invite">
+            <h3>Invited to speak</h3>
+            <p>{live.guestInvite.from?.name || "The host"} invited you to join as a guest speaker in “{live.guestInvite.title || "this live"}”. Your camera and mic will be shown to viewers.</p>
+            <div className="lv-guest-invite-actions">
+              <button type="button" className="lv-ghost" onClick={live.rejectGuest}>Decline</button>
+              <button type="button" className="lv-end" onClick={live.acceptGuest}><Radio size={15} /> Accept</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function LiveOverlay() {
   const live = useLive();
+  // A live room owns the whole screen, so it claims the stage lane: the mini
+  // players, the Bible bar, the page guide and the scripture sheet all stand
+  // down while it's open.
+  useExclusiveOverlay(
+    "live-room",
+    Boolean(live?.studio || live?.watching),
+    () => {},
+    "stage"
+  );
   if (!live) return null;
   if (live.studio) return <Studio />;
   if (live.watching) return <Player />;

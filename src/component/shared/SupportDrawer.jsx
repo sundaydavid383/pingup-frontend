@@ -3,6 +3,10 @@ import { useState, useRef, useEffect } from 'react';
 import { X, Send, Sparkles, Minus, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useSupportChat as useSupportChatContext } from '../../context/SupportChatContext';
 import { useSupportChat } from '../../hooks/useSupportChat';
+import { useLocation } from 'react-router-dom';
+import { getPageGuideById, getSupportPageContext, resolvePageGuide } from '../../data/pageGuides';
+import { useAuth } from '../../context/AuthContext';
+import { useExclusiveOverlay } from '../../context/OverlayContext';
 
 const renderFormattedMessage = (content) => {
   if (!content) return null;
@@ -32,6 +36,12 @@ const renderFormattedMessage = (content) => {
 export default function SupportDrawer() {
   const { supportOpen, setSupportOpen } = useSupportChatContext();
   const { messages, status, errorMessage, send, resetError } = useSupportChat();
+  const location = useLocation();
+  const { user } = useAuth();
+  const guide = location.pathname === '/' && !user
+    ? getPageGuideById('landing')
+    : resolvePageGuide(location.pathname, location.search);
+  const supportPageContext = getSupportPageContext(guide);
   const [input, setInput] = useState('');
   const [minimized, setMinimized] = useState(false);
   const [lastFailedText, setLastFailedText] = useState(null);
@@ -55,16 +65,25 @@ export default function SupportDrawer() {
   const handleSend = () => {
     if (!input.trim() || sending || quotaExceeded) return;
     setLastFailedText(input);
-    send(input);
+    send(input, supportPageContext);
     setInput('');
   };
 
   const handleRetry = () => {
     resetError();
-    if (lastFailedText) send(lastFailedText);
+    if (lastFailedText) send(lastFailedText, supportPageContext);
   };
 
-  if (!supportOpen) return null;
+  /* A dialog: opening the support drawer closes the page guide or the
+     scripture sheet instead of stacking over them. */
+  const visible = useExclusiveOverlay(
+    'support-drawer',
+    supportOpen,
+    () => setSupportOpen(false),
+    'dialog'
+  );
+
+  if (!visible) return null;
 
   return (
     <>

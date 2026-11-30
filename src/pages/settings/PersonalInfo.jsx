@@ -21,6 +21,7 @@ export default function PersonalInfo() {
   const info = data?.personalInfo || {};
   const [f, setF] = useState({ dob: toDateInput(info.dob), gender: info.gender || "", location: info.location || "" });
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [err, setErr] = useState("");
   const dirty = f.dob !== toDateInput(info.dob) || f.gender !== (info.gender || "") || f.location !== (info.location || "");
 
@@ -44,21 +45,29 @@ export default function PersonalInfo() {
     }
   };
 
-  const exportData = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      profile: {
-        name: user?.name, username: user?.username, email: data?.account?.email || user?.email,
-        bio: user?.bio, ...data?.personalInfo, interests: data?.interests,
-      },
-      settings: data?.settings,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `springscircle-${user?.username || "me"}-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const { downloadUserDataPdf } = await import("../../utils/exportUserDataPdf");
+      downloadUserDataPdf({
+        exportedAt: new Date().toISOString(),
+        profile: {
+          name: user?.name,
+          username: user?.username,
+          email: data?.account?.email || user?.email,
+          bio: user?.bio,
+          ...data?.personalInfo,
+          interests: data?.interests,
+        },
+        settings: data?.settings,
+      }, user?.username);
+      toast.success("Your data PDF has been downloaded");
+    } catch (exportError) {
+      console.error("Could not export account data:", exportError);
+      toast.error("Couldn’t download your data. Please try again.");
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -83,9 +92,11 @@ export default function PersonalInfo() {
         </form>
       </Section>
 
-      <Section eyebrow="Your data" title="Download a copy" desc="Your profile details and settings as a JSON file.">
+      <Section eyebrow="Your data" title="Download a copy" desc="Your profile details and settings as a formatted PDF.">
         <div className="sc-card">
-          <button className="sc-btn sc-btn-ghost" onClick={exportData}><Download size={15} /> Download my data</button>
+          <button type="button" className="sc-btn sc-btn-ghost" onClick={exportData} disabled={exporting}>
+            <Download size={15} /> {exporting ? "Preparing PDF…" : "Download my data"}
+          </button>
         </div>
       </Section>
     </>

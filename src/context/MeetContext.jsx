@@ -11,6 +11,14 @@ import { useSocket } from "./SocketContext";
 import { useAuth } from "./AuthContext";
 import { getIceServers, prefetchIceServers } from "../utils/iceServers";
 import { soundsEnabled } from "../utils/sounds";
+import {
+  SESSION_LABELS,
+  heldElsewhere,
+  heldHere,
+  holdSession,
+  raiseConflict,
+  releaseSession,
+} from "../utils/liveSessionLock";
 
 /** A short, soft two-tone chime for call invites (no audio file needed). */
 function playChime() {
@@ -70,6 +78,9 @@ export function MeetProvider({ children }) {
   const [mediaError, setMediaError] = useState("");
   const [selfId, setSelfId] = useState(null);
   const [preparing, setPreparing] = useState(false); // camera/mic still starting in the lobby
+  const [myRole, setMyRole] = useState("participant"); // host | cohost | participant
+  const [waitingList, setWaitingList] = useState([]); // people asking to join (hosts see this)
+  const [notices, setNotices] = useState([]); // "Ada joined", "Ben left"… shown in the room
   const mediaReadyRef = useRef(Promise.resolve());
 
   const sessionRef = useRef(null);
@@ -81,6 +92,10 @@ export function MeetProvider({ children }) {
   const stateRef = useRef({ audioOn: true, videoOn: true, screenOn: false, hand: false });
   const socketRef = useRef(socket);
   const peersRef = useRef({});
+  // `leave` is defined below `openMeeting`, but the cross-tab lock needs a way
+  // to end this call when another tab asks for the session.
+  const leaveRef = useRef(null);
+  const joinRef = useRef(null);
   useEffect(() => {
     socketRef.current = socket;
   }, [socket]);
@@ -96,6 +111,13 @@ export function MeetProvider({ children }) {
   }, [audioOn, videoOn, screenOn, hand]);
 
   const currentVideoTrack = () => screenTrackRef.current || camTrackRef.current || null;
+
+  /** Short-lived activity line in the room ("Ada joined", "You were muted…"). */
+  const addNotice = useCallback((text, kind = "info") => {
+    const id = Math.random().toString(36).slice(2);
+    setNotices((n) => [...n.slice(-3), { id, text, kind }]);
+    setTimeout(() => setNotices((n) => n.filter((x) => x.id !== id)), 4500);
+  }, []);
 
   const refreshLocalStream = useCallback(() => {
     const tracks = [audioTrackRef.current, currentVideoTrack()].filter(Boolean);
@@ -365,13 +387,28 @@ export function MeetProvider({ children }) {
     setScreenOn(false);
     setHand(false);
     setSelfId(null);
+    setWaitingList([]);
+    setNotices([]);
+    setMyRole("participant");
+  };
+
+  /** End the call locally but keep a screen explaining why (removed, ended…). */
+  const endWithReason = (reason, message) => {
+    resetCall();
+    stopAllMedia();
+    releaseSession();
+    setSession((cur) => (cur ? { ...cur, stage: "ended", endReason: reason, endMessage: message } : cur));
+    sessionRef.current = sessionRef.current ? { ...sessionRef.current, stage: "ended" } : null;
   };
 
   /** Opens the lobby (camera preview) for a group's call. */
   const openMeeting = useCallback(
-    async (groupId, { groupName = "Group call", video = true } = {}) => {
+    async (groupId, { groupName = "Group call", video = true, code = null, meetingId = null } = {}) => {
       const cur = sessionRef.current;
-      if (cur && cur.stage !== "prejoin") {
+      if (cur?.stage === "ended") {
+        setSession(null);
+        sessionRef.current = null;
+      } else if (cur && cur.stage !== "prejoin") {
         if (cur.groupId === groupId) return; // already in it
         toast.error("Leave your current call first.");
         return;
@@ -380,9 +417,40 @@ export function MeetProvider({ children }) {
         toast.error("Calls need a secure (https) page and a browser that supports camera access.");
         return;
       }
+      // A 1:1 call or a broadcast in *this* tab already has the camera.
+      // Switching tabs is no help here, so say what to do instead.
+      const mine = heldHere();
+      if (mine && mine.kind !== "meeting") {
+        toast.error(`Leave your ${SESSION_LABELS[mine.kind] || "session"} first.`);
+        return;
+      }
+      // One live session per person, whatever tab it's in. Another tab holding
+      // one means a choice to make, so hand it to the switch dialog rather
+      // than starting a second camera here.
+      const otherTab = heldElsewhere();
+      if (otherTab) {
+        raiseConflict({
+          holder: otherTab,
+          attempt: { kind: "meeting", id: groupId, label: groupName, video },
+        });
+        return;
+      }
       prefetchIceServers();
       setMediaError("");
-      setSession({ groupId, groupName, kind: video ? "video" : "audio", stage: "prejoin" });
+      setSession({
+        groupId,
+        groupName,
+        kind: video ? "video" : "audio",
+        stage: "prejoin",
+        isMeeting: String(groupId).startsWith("mt_"),
+        meetingId: meetingId || (String(groupId).startsWith("mt_") ? String(groupId).slice(3) : null),
+        code,
+      });
+      // Claimed from the lobby onward: the preview already holds the camera.
+      holdSession(
+        { kind: "meeting", id: groupId, label: groupName, video },
+        () => leaveRef.current?.()
+      );
       stopAllMedia();
       setAudioOn(true);
       setPreparing(true);
@@ -410,11 +478,13 @@ export function MeetProvider({ children }) {
 
   const leave = useCallback(() => {
     const s = sessionRef.current;
-    if (s && socket && s.stage !== "prejoin") socket.emit("meet:leave", { groupId: s.groupId });
+    if (s && socket && !["prejoin", "ended"].includes(s.stage)) socket.emit("meet:leave", { groupId: s.groupId });
     resetCall();
     stopAllMedia();
     setSession(null);
+    releaseSession({ kind: "meeting" });
   }, [socket]);
+  leaveRef.current = leave;
 
   const join = useCallback(async () => {
     const s = sessionRef.current;
@@ -432,11 +502,22 @@ export function MeetProvider({ children }) {
     const video = !!camTrackRef.current;
     setVideoOn(video);
     socket.emit("meet:join", { groupId: s.groupId, audio, video }, async (res) => {
+      if (res?.waiting) {
+        // Waiting room: a host has to let us in (meet:admitted re-joins).
+        setSession((cur) => (cur ? { ...cur, stage: "waiting", hostsPresent: !!res.hostsPresent } : cur));
+        sessionRef.current = { ...sessionRef.current, stage: "waiting" };
+        return;
+      }
       if (!res?.ok) {
+        if (["REMOVED", "ENDED", "CANCELLED", "BLOCKED", "NOT_INVITED", "NOT_FOUND"].includes(res?.code)) {
+          endWithReason(res.code, res.error);
+          return;
+        }
         toast.error(res?.error || "Couldn't join the call");
         setSession((cur) => (cur ? { ...cur, stage: "prejoin" } : cur));
         return;
       }
+      setMyRole(res.role || "participant");
       setSelfId(res.selfId);
       setStartedAt(res.startedAt || Date.now());
       setSession((cur) => (cur ? { ...cur, stage: "in", kind: res.kind || cur.kind } : cur));
@@ -454,15 +535,21 @@ export function MeetProvider({ children }) {
     const onJoined = ({ groupId, peer }) => {
       if (!inCall(groupId)) return;
       setPeer(peer.socketId, (p) => ({ ...(p || {}), info: peer, state: p?.state || "connecting" }));
-      toast(`${peer.name} joined`, { icon: "👋", duration: 2000 });
+      addNotice(`${peer.name} joined`, "join");
     };
-    const onLeft = ({ groupId, socketId }) => {
+    const onLeft = ({ groupId, socketId, name, reason }) => {
       if (!inCall(groupId)) return;
+      const who = name || peersRef.current[socketId]?.info?.name || "Someone";
       closePeer(socketId);
+      addNotice(reason === "removed" ? `${who} was removed` : `${who} left`, "leave");
     };
     const onUpdated = ({ groupId, peer }) => {
       if (!inCall(groupId)) return;
+      const before = peersRef.current[peer.socketId]?.info;
       setPeer(peer.socketId, (p) => (p ? { ...p, info: peer } : p));
+      if (peer.hand && !before?.hand) addNotice(`${peer.name} raised a hand`, "hand");
+      if (before && before.role !== peer.role && peer.role === "cohost") addNotice(`${peer.name} is now a co-host`);
+      if (peer.socketId === socket.id) setMyRole(peer.role);
     };
     const onReaction = ({ groupId, socketId, emoji }) => {
       if (!inCall(groupId)) return;
@@ -471,20 +558,57 @@ export function MeetProvider({ children }) {
       setReactions((r) => [...r.slice(-12), { id, emoji, name, x: 10 + Math.random() * 30 }]);
       setTimeout(() => setReactions((r) => r.filter((x) => x.id !== id)), 3200);
     };
-    const onKicked = ({ groupId }) => {
+    const onKicked = ({ groupId, reason }) => {
       if (sessionRef.current?.groupId !== groupId) return;
-      toast("You were removed from this group", { icon: "ℹ️" });
-      resetCall();
-      stopAllMedia();
-      setSession(null);
+      endWithReason(reason === "withdrawn" ? "WITHDRAWN" : "REMOVED_LIVE");
     };
     const onEnded = ({ groupId, reason }) => {
-      if (sessionRef.current?.groupId !== groupId || reason !== "deleted") return;
-      toast("This group was deleted", { icon: "ℹ️" });
-      resetCall();
-      stopAllMedia();
-      setSession(null);
+      const s = sessionRef.current;
+      if (s?.groupId !== groupId || !["in", "waiting", "joining"].includes(s.stage)) return;
+      endWithReason(reason === "deleted" ? "DELETED" : reason === "cancelled" ? "CANCELLED" : "HOST_ENDED");
     };
+    // Waiting room (hosts): who's asking to join.
+    const onWaiting = ({ groupId, waiting }) => {
+      if (!inCall(groupId)) return;
+      setWaitingList((prev) => {
+        const fresh = (waiting || []).filter((w) => !prev.some((p) => p.socketId === w.socketId));
+        if (fresh.length) {
+          playChime();
+          addNotice(`${fresh[0].name}${fresh.length > 1 ? ` and ${fresh.length - 1} more` : ""} wants to join`, "waiting");
+        }
+        return waiting || [];
+      });
+    };
+    // Waiting room (guest): let in → join for real; or turned away.
+    const onAdmitted = ({ groupId }) => {
+      if (sessionRef.current?.groupId !== groupId || sessionRef.current?.stage !== "waiting") return;
+      setTimeout(() => joinRef.current?.(), 0);
+    };
+    const onDenied = ({ groupId }) => {
+      if (sessionRef.current?.groupId !== groupId) return;
+      endWithReason("DENIED");
+    };
+    // Host controls aimed at me.
+    const onForceMute = ({ groupId, by }) => {
+      if (!inCall(groupId)) return;
+      if (audioTrackRef.current?.enabled) {
+        audioTrackRef.current.enabled = false;
+        setAudioOn(false);
+        emitUpdate({ audio: false });
+      }
+      addNotice(`${by || "The host"} muted you`, "mute");
+    };
+    const onLowerHand = ({ groupId, by }) => {
+      if (!inCall(groupId)) return;
+      setHand(false);
+      emitUpdate({ hand: false });
+      addNotice(`${by || "The host"} lowered your hand`);
+    };
+    socket.on("meet:waiting", onWaiting);
+    socket.on("meet:admitted", onAdmitted);
+    socket.on("meet:denied", onDenied);
+    socket.on("meet:force-mute", onForceMute);
+    socket.on("meet:lower-hand", onLowerHand);
     const onStarted = ({ groupId, groupName, kind, startedBy }) => {
       if (sessionRef.current) return;
       toast(
@@ -508,7 +632,7 @@ export function MeetProvider({ children }) {
             </button>
           </div>
         ),
-        { duration: 15000, id: `meet-${groupId}` }
+        { duration: String(groupId).startsWith("mt_") ? 30000 : 15000, id: `meet-${groupId}` }
       );
     };
     socket.on("meet:signal", onSignal);
@@ -548,6 +672,11 @@ export function MeetProvider({ children }) {
     };
     socket.on("meet:invited", onInvited);
     return () => {
+      socket.off("meet:waiting", onWaiting);
+      socket.off("meet:admitted", onAdmitted);
+      socket.off("meet:denied", onDenied);
+      socket.off("meet:force-mute", onForceMute);
+      socket.off("meet:lower-hand", onLowerHand);
       socket.off("meet:invited", onInvited);
       socket.off("meet:signal", onSignal);
       socket.off("meet:peer-joined", onJoined);
@@ -558,13 +687,14 @@ export function MeetProvider({ children }) {
       socket.off("meet:ended", onEnded);
       socket.off("meet:started", onStarted);
     };
-  }, [socket, onSignal, openMeeting]);
+  }, [socket, onSignal, openMeeting, addNotice]);
 
   // If the socket reconnects mid-call, the server has dropped us: rejoin.
   useEffect(() => {
     const onReconnect = () => {
       const s = sessionRef.current;
-      if (!s || s.stage !== "in") return;
+      // In the call or in the waiting room: the server dropped us — get back in line.
+      if (!s || (s.stage !== "in" && s.stage !== "waiting")) return;
       for (const id of [...pcsRef.current.keys()]) closePeer(id);
       setSession({ ...s, stage: "prejoin" });
       sessionRef.current = { ...s, stage: "prejoin" };
@@ -626,6 +756,25 @@ export function MeetProvider({ children }) {
     if (!user && sessionRef.current) leave();
   }, [user, leave]);
 
+  useEffect(() => { joinRef.current = join; }, [join]);
+
+  /** Host / co-host controls: mute, mute-all, lower-hand, remove, admit, deny, admit-all, end, make-cohost, remove-cohost. */
+  const hostAction = useCallback((action, socketId) => new Promise((resolve) => {
+    const s = sessionRef.current;
+    const sock = socketRef.current;
+    if (!sock || s?.stage !== "in") return resolve({ ok: false });
+    sock.emit("meet:host", { groupId: s.groupId, action, socketId }, (res) => {
+      if (!res?.ok) toast.error(res?.error || "That didn't work");
+      resolve(res || { ok: false });
+    });
+  }), []);
+
+  /** Close the "meeting ended / you were removed" screen. */
+  const dismiss = useCallback(() => {
+    setSession(null);
+    sessionRef.current = null;
+  }, []);
+
   /** Ring group members who aren't in the call (all of them when no ids are given). */
   const invite = useCallback((userIds) => new Promise((resolve) => {
     const s = sessionRef.current;
@@ -643,10 +792,13 @@ export function MeetProvider({ children }) {
     () => ({
       session, selfId, peers, localStream, startedAt, speaking, reactions, mediaError, preparing,
       audioOn, videoOn, screenOn, hand, hasMic: !!audioTrackRef.current,
+      myRole, isHost: myRole === "host" || myRole === "cohost", waitingList, notices,
       openMeeting, join, leave, toggleMic, toggleCam, toggleScreen, toggleHand, react, setMediaError, invite,
+      hostAction, dismiss,
     }),
     [session, selfId, peers, localStream, startedAt, speaking, reactions, mediaError, preparing, audioOn, videoOn, screenOn, hand,
-      openMeeting, join, leave, toggleMic, toggleCam, toggleScreen, toggleHand, react, invite]
+      myRole, waitingList, notices,
+      openMeeting, join, leave, toggleMic, toggleCam, toggleScreen, toggleHand, react, invite, hostAction, dismiss]
   );
 
   return <MeetContext.Provider value={value}>{children}</MeetContext.Provider>;

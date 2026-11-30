@@ -1,0 +1,147 @@
+/* /auth full page — "Ink & Ember".
+   Laptop+: brand panel left, form panel right, both on screen at once.
+   Tablet/phone: a compact brand header, then the form at full width. */
+
+.auth {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(360px, 0.9fr) minmax(0, 1.1fr);
+  background: var(--sc-ink-950, #0b1020);
+  color: var(--sc-text, #eef0f7);
+  font-family: var(--sc-body, Inter, system-ui, sans-serif);
+}
+
+/* ── Brand panel ── */
+.auth-brand {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 36px 48px;
+  overflow: hidden;
+  background:
+    radial-gradient(520px 380px at 15% 0%, rgba(232, 180, 90, 0.16), transparent 65%),
+    radial-gradient(600px 500px at 100% 100%, rgba(var(--primary-rgb, 48, 85, 209), 0.22), transparent 60%),
+    var(--sc-ink-900, #10162b);
+  border-right: 1px solid var(--sc-line, rgba(255, 255, 255, 0.07));
+}
+.auth-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+  text-decoration: none;
+  font: 600 18px var(--sc-display, Georgia, serif);
+}
+.auth-logo img { width: 34px; height: 34px; border-radius: 10px; object-fit: contain; }
+.auth-brand-body { max-width: 460px; }
+.auth-eyebrow {
+  margin: 0 0 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sc-ember, #e8b45a);
+}
+.auth-headline {
+  margin: 0;
+  font: 600 clamp(34px, 3.6vw, 50px) / 1.08 var(--sc-display, Georgia, serif);
+  letter-spacing: -0.02em;
+}
+.auth-headline em { font-style: italic; color: var(--sc-ember, #e8b45a); }
+.auth-copy { margin: 18px 0 22px; font-size: 16px; line-height: 1.6; color: var(--sc-text-2, #a9b0c7); }
+.auth-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.auth-points li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--sc-text, #eef0f7); }
+.auth-points li span {
+  width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: var(--sc-ember, #e8b45a);
+  box-shadow: 0 0 0 4px rgba(232, 180, 90, 0.15);
+}
+.auth-preview { margin-top: auto; max-width: 400px; width: 100%; }
+.auth-preview .ac-chat-card { max-height: 300px; }
+
+/* ── Form panel ── */
+.auth-panel {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 56px 40px 48px;
+  min-width: 0;
+}
+.auth-panel-inner {
+  width: 100%;
+  max-width: 560px; /* roomier than the old 440px card */
+  padding: 32px 36px 28px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--sc-line-2, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 24px 60px rgba(3, 6, 18, 0.45);
+}
+.auth-panel-head { margin-bottom: 22px; }
+.auth-panel-head h2 { margin: 0; font: 600 28px/1.15 var(--sc-display, Georgia, serif); letter-spacing: -0.01em; }
+.auth-panel-head p { margin: 8px 0 0; font-size: 14.5px; color: var(--sc-text-2, #a9b0c7); }
+.auth-form-area { margin-top: 18px; }
+.auth-note { margin: 22px 0 0; text-align: center; font-size: 12px; color: var(--sc-text-3, #737b97); }
+
+/* The forms were designed for dark surfaces — make the pieces that blended
+   into the old white card clearly visible here. */
+.auth .sf-input,
+.auth input:not([type="checkbox"]):not([type="radio"]):not([type="file"]) {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+.auth .sf-input:focus,
+.auth input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus {
+  border-color: var(--sc-ember, #e8b45a);
+  box-shadow: 0 0 0 3px rgba(232, 180, 90, 0.18);
+}
+.auth .sf-label { color: var(--sc-text-2, #a9b0c7); }
+.auth .sf-step-label { color: var(--sc-text, #eef0f7); }
+.auth .sf-step-blurb { color: var(--sc-text-2, #a9b0c7); }
+.auth .sf-switch { color: var(--sc-text-2, #a9b0c7); }
+.auth .sf-switch-btn { color: var(--sc-ember, #e8b45a); font-weight: 600; }
+.auth .ac-tabs-dark { background: rgba(0, 0, 0, 0.28); border-color: rgba(255, 255, 255, 0.08); }
+
+/* Google button full-width in the roomier panel */
+.auth .ac-google-btn { width: 100%; justify-content: center; }
+
+/* ── Tablet & phone: compact brand header, form below ── */
+@media (max-width: 1023px) {
+  .auth { grid-template-columns: minmax(0, 1fr); }
+  .auth-brand {
+    position: static;
+    height: auto;
+    padding: 24px 24px 28px;
+    gap: 18px;
+    border-right: 0;
+    border-bottom: 1px solid var(--sc-line, rgba(255, 255, 255, 0.07));
+  }
+  .auth-headline { font-size: clamp(28px, 6vw, 38px); }
+  .auth-copy { margin: 12px 0 0; font-size: 15px; }
+  .auth-points, .auth-preview { display: none; }
+  .auth-panel { padding: 24px 16px 40px; }
+}
+@media (max-width: 520px) {
+  .auth-brand { padding: 18px 16px 22px; }
+  .auth-panel { padding: 16px 0 32px; }
+  .auth-panel-inner {
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 24px 16px 22px;
+    box-shadow: none;
+  }
+  .auth-panel-head h2 { font-size: 24px; }
+}
+
+/* Login inputs match the sign-up fields on this page */
+.auth .auth-form-area form input {
+  height: 50px; padding: 0 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--sc-text, #eef0f7); box-shadow: none;
+}
+.auth .auth-form-area form input::placeholder { color: rgba(238, 240, 247, 0.38); }
+.auth .auth-form-area form button[type="submit"] { height: 50px; border-radius: 14px; }
+/* Keep the brand panel's colour behind the whole column when the form is long */
+.auth-brand { align-self: start; }

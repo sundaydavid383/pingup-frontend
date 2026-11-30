@@ -3,6 +3,12 @@ import { io } from "socket.io-client";
 import { useAuth } from "./AuthContext";
 import { useMessageContext } from "./MessageContext";
 import { useNotificationContext } from "./NotificationContext";
+import {
+  onConsentChange,
+  onPermissionChange,
+  queryLocationPermission,
+  readConsent,
+} from "../utils/locationConsent";
 
 export const SocketContext = createContext(null);
 
@@ -10,6 +16,9 @@ export const SocketProvider = ({ children }) => {
   const [socket, setSocket] = useState(null);
   const [connected, setConnected] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState(new Set());
+  const [isOnline, setIsOnline] = useState(
+    () => typeof navigator === "undefined" || navigator.onLine
+  );
   const { user, token } = useAuth();
 
   const { addUnread, updateLastMessage, incrementUnread, markAsRead } = useMessageContext();
@@ -17,6 +26,17 @@ export const SocketProvider = ({ children }) => {
 
   const processedNotifications = useRef(new Set());
   const processed = useRef(new Set());
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   // ─── STEP 1: Initialize socket ─────────────────────────────────────────────
   // ✅ FIX: this used to run once on mount with an empty dep array, connecting
@@ -187,7 +207,11 @@ useEffect(() => {
       console.log("🔔 New Notification:", notif);
 
       const notifId = notif._id || notif.id || notif.notificationId;
-      if (notifId && processedNotifications.current.has(notifId)) {
+      // Grouped notifications reuse an existing id but carry an updated
+      // count/entities, so they must always be applied (upsert), never dropped
+      // as a "duplicate" of the original event.
+      const isGrouped = !!notif.grouped;
+      if (notifId && !isGrouped && processedNotifications.current.has(notifId)) {
         console.log("🔔 Duplicate notification ignored:", notifId);
         return;
       }
@@ -223,9 +247,15 @@ useEffect(() => {
 
 
   // ─── STEP 4: Location tracking ───────────────────────────────────────────
+  // Starts only once location has actually been granted. This used to call
+  // watchPosition the moment a socket existed, which is what made the
+  // browser's permission panel appear on login with nothing to explain it.
+  // LocationConsentBar does the asking now; this watch waits to be told.
   useEffect(() => {
-    if (!socket || !user || !navigator.geolocation) return;
+    if (!socket || !user || !navigator.geolocation) return undefined;
 
+    let watchId = null;
+    let cancelled = false;
     let lastCoords = null;
     const THRESHOLD = 0.0001;
 
@@ -237,21 +267,55 @@ useEffect(() => {
       );
     };
 
-    const watchId = navigator.geolocation.watchPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
-        const coords = [latitude, longitude];
-        if (hasMoved(lastCoords, coords)) {
-          socket.emit("updateLocation", { coords: [longitude, latitude] });
-          lastCoords = coords;
-          console.log("📍 Location updated:", coords);
-        }
-      },
-      (err) => console.error("❌ Geolocation error:", err),
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
-    );
+    const stop = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+    };
 
-    return () => navigator.geolocation.clearWatch(watchId);
+    const start = () => {
+      if (cancelled || watchId !== null) return;
+      watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          const coords = [latitude, longitude];
+          if (hasMoved(lastCoords, coords)) {
+            socket.emit("updateLocation", { coords: [longitude, latitude] });
+            lastCoords = coords;
+          }
+        },
+        (err) => {
+          // A refusal mid-watch means stop asking the device, not retry.
+          if (err?.code === 1) stop();
+          else console.warn("⚠️ Geolocation watch:", err?.message || err);
+        },
+        // Coarse is enough for a city, and a high-accuracy watch holds the
+        // GPS radio open for as long as the app is loaded.
+        { enableHighAccuracy: false, maximumAge: 60000, timeout: 30000 }
+      );
+    };
+
+    /** Granted — or granted once, on a browser that won't tell us (Safari). */
+    const settle = async () => {
+      const state = await queryLocationPermission();
+      if (state === "granted") start();
+      else if (state === "unknown" && readConsent().state === "accepted") start();
+      else stop();
+    };
+
+    settle();
+    // Pick it up the moment the consent bar succeeds, or the permission is
+    // changed from the browser's own site settings.
+    const offConsent = onConsentChange(settle);
+    const offPermission = onPermissionChange(settle);
+
+    return () => {
+      cancelled = true;
+      offConsent();
+      offPermission();
+      stop();
+    };
   }, [socket, user]);
 
 
@@ -332,8 +396,8 @@ useEffect(() => {
 
 
 const value = useMemo(
-    () => ({ socket, connected, onlineUsers }),
-    [socket, connected, onlineUsers]
+    () => ({ socket, connected, onlineUsers, isOnline }),
+    [socket, connected, onlineUsers, isOnline]
   );
 
   return (

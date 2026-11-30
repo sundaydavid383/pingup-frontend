@@ -33,6 +33,12 @@ export const CallProvider = ({ children }) => {
   const [callHistory, setCallHistory] = useState([]);
   const [callError, setCallError] = useState(null);
   const [callStatusMessage, setCallStatusMessage] = useState(null);
+  /**
+   * A call that couldn't get a microphone or camera:
+   * { reason, video, retry? } — rendered as step-by-step guidance rather
+   * than a toast that disappears before anyone can act on it.
+   */
+  const [mediaIssue, setMediaIssue] = useState(null);
   const currentCallRef = useRef(null);
   currentCallRef.current = currentCall;
   const { user } = useAuth();
@@ -146,6 +152,8 @@ export const CallProvider = ({ children }) => {
       setCallError,
       callStatusMessage,
       setCallStatusMessage,
+      mediaIssue,
+      setMediaIssue,
       CALL_STATES,
       CALL_TYPES,
       initiateCall,
@@ -167,7 +175,7 @@ export const CallProvider = ({ children }) => {
       hasActiveCall,
     }),
     [
-      currentCall, callHistory, callError, callStatusMessage, initiateCall, handleIncomingCall, setCallRinging,
+      currentCall, callHistory, callError, callStatusMessage, mediaIssue, initiateCall, handleIncomingCall, setCallRinging,
       acceptCall, setCallConnecting, rejectCall, setCallConnected, endCall, clearCall, setError, toggleAudio,
       toggleVideo, toggleSpeaker, updateDuration, getCallStatus, hasActiveCall,
     ]

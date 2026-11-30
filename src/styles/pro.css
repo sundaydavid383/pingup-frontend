@@ -229,8 +229,8 @@ html[data-mode="dark"] {
 .mx-list-col { width: 360px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--pro-surface); border-right: 1px solid var(--pro-border); }
 @media (max-width: 767px) { .mx-list-col { width: 100%; border-right: 0; } .mx-chat-col { display: none !important; } }
 .mx-head { display: flex; align-items: center; gap: 10px; padding: 18px 18px 12px; }
-/* On phones the app's menu button sits top-left — leave room for it. */
-@media (max-width: 639px) { .mx-head { padding-left: 60px; min-height: 60px; } }
+/* Phones: the app's menu button now lives in the shared top bar (Layout),
+   so the Messages header no longer needs to leave room for it. */
 .mx-title { font: 600 20px/1.2 var(--pro-font); color: var(--pro-text); letter-spacing: -0.01em; }
 .mx-search { position: relative; margin: 0 18px 10px; }
 .mx-search svg.mx-search-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--pro-faint); }
@@ -258,6 +258,10 @@ html[data-mode="dark"] {
 .mx-bottom { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .mx-preview { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; font: 400 13px/1.4 var(--pro-font); color: var(--pro-muted); white-space: nowrap; overflow: hidden; }
 .mx-preview > span { overflow: hidden; text-overflow: ellipsis; }
+.mx-call-missed { display: inline-flex; align-items: center; gap: 5px; color: var(--pro-danger); font-weight: 600; }
+.mx-callback { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; padding: 5px 8px; border: 1px solid var(--pro-border); border-radius: 999px; color: var(--pro-accent); background: var(--pro-surface); font: 600 11px/1 var(--pro-font); cursor: pointer; }
+.mx-callback:hover:not(:disabled) { background: var(--pro-accent-soft); }
+.mx-callback:disabled { opacity: .5; cursor: not-allowed; }
 .mx-row.is-unread .mx-preview { color: var(--pro-text); font-weight: 600; }
 .mx-you { color: var(--pro-faint); font-weight: 400; flex-shrink: 0; }
 .mx-highlight { background: var(--pro-accent-soft); color: var(--pro-accent-text); border-radius: 3px; padding: 0 1px; }
@@ -284,6 +288,8 @@ html[data-mode="dark"] {
 .dv { min-height: 100dvh; background: var(--pro-bg); font-family: var(--pro-font); padding: 28px 24px 80px; }
 @media (max-width: 639px) { .dv { padding: 20px 16px 96px; } }
 .dv-wrap { max-width: 1040px; margin: 0 auto; }
+/* Big monitors: use the room — 4 people per row instead of 3. */
+@media (min-width: 1536px) { .dv-wrap { max-width: 1320px; } }
 .dv-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
 .dv-title { font: 600 24px/1.2 var(--pro-font); color: var(--pro-text); letter-spacing: -0.015em; }
 .dv-sub { margin-top: 6px; max-width: 560px; font: 400 14px/1.55 var(--pro-font); color: var(--pro-muted); }
@@ -304,30 +310,347 @@ html[data-mode="dark"] {
 .dv-meta strong { color: var(--pro-text); font-weight: 600; }
 .dv-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .dv-empty { padding: 56px 24px; text-align: center; background: var(--pro-surface); border: 1px dashed var(--pro-border-strong); border-radius: var(--pro-radius); }
+.dv-empty-icon { margin: 0 auto 10px; color: var(--pro-faint); }
 .dv-empty-title { font: 600 15px/1.3 var(--pro-font); color: var(--pro-text); }
-.dv-empty-text { margin-top: 6px; font: 400 13.5px/1.5 var(--pro-font); color: var(--pro-muted); }
+.dv-empty-text { margin: 6px auto 0; max-width: 420px; font: 400 13.5px/1.5 var(--pro-font); color: var(--pro-muted); }
 .dv-loading { padding: 20px 0; text-align: center; font: 400 13px/1 var(--pro-font); color: var(--pro-muted); }
+.dv-hint { margin: -8px 0 12px; font: 400 12.5px/1.4 var(--pro-font); color: var(--pro-faint); }
 
-/* Person card (Discover) */
-.pc2 {
-  position: relative; display: flex; flex-direction: column; padding: 18px;
-  background: var(--pro-surface); border: 1px solid var(--pro-border); border-radius: var(--pro-radius);
-  box-shadow: var(--pro-shadow); font-family: var(--pro-font); transition: border-color .15s ease, box-shadow .15s ease;
+/* Undo bar for a dismissed suggestion — a hide lasts 60 days, so it stays
+   reversible for a few seconds before we tell the server. */
+.dv-undo {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 999px;
+  background: var(--pro-text);
+  color: var(--pro-surface);
+  font: 500 13px/1 var(--pro-font);
+  box-shadow: 0 16px 40px -14px rgba(15, 23, 42, .55);
+  animation: dv-undo-in .22s cubic-bezier(.22, 1, .36, 1);
 }
-.pc2:hover { border-color: var(--pro-border-strong); box-shadow: var(--pro-shadow-lg); }
-.pc2-dismiss { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--pro-faint); cursor: pointer; display: grid; place-items: center; }
+.dv-undo strong { font-weight: 700; }
+.dv-undo button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 30px; padding: 0 13px;
+  border: 0; border-radius: 999px;
+  background: var(--pro-accent); color: #fff;
+  font: 600 12.5px/1 var(--pro-font);
+  cursor: pointer;
+}
+.dv-undo button:hover { background: var(--pro-accent-hover); }
+@keyframes dv-undo-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (max-width: 639px) { .dv-undo { bottom: max(82px, env(safe-area-inset-bottom)); } }
+@media (prefers-reduced-motion: reduce) { .dv-undo { animation: none; } }
+
+/* ═══ PERSON CARD (Discover) ═══════════════════════════════════════════
+   "Ink & Ember" person card: a calm paper surface lifted by a brand-tinted
+   aura, a gradient avatar ring, serif display name, hairline-separated
+   footer and a pair of weighted actions. Every colour derives from the
+   theme accent (--pro-accent), so it follows light/dark automatically.
+   ═════════════════════════════════════════════════════════════════════ */
+.pc2 {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 18px 18px;
+  isolation: isolate;
+  background: var(--pro-surface);
+  border: 1px solid var(--pro-border);
+  border-radius: 16px;
+  box-shadow: var(--pro-shadow);
+  font-family: var(--pro-font);
+  overflow: hidden;
+  transition:
+    transform .28s cubic-bezier(.22, 1, .36, 1),
+    border-color .28s ease,
+    box-shadow .28s ease;
+}
+
+/* Brand aura — a soft accent wash in the top-left corner, strengthened on
+   hover. Sits behind the content and never intercepts clicks. */
+.pc2::before {
+  content: "";
+  position: absolute;
+  inset: -40% 40% 55% -25%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    60% 60% at 30% 25%,
+    color-mix(in srgb, var(--pro-accent) 16%, transparent),
+    transparent 72%
+  );
+  opacity: .75;
+  transition: opacity .3s ease;
+}
+
+/* Hairline of accent along the very top edge, revealed on hover. */
+.pc2::after {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--pro-accent),
+    color-mix(in srgb, var(--pro-accent) 35%, transparent),
+    transparent
+  );
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform .4s cubic-bezier(.22, 1, .36, 1);
+}
+
+.pc2:hover,
+.pc2:focus-within {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--pro-accent) 32%, var(--pro-border));
+  box-shadow:
+    0 18px 40px -18px color-mix(in srgb, var(--pro-accent) 30%, transparent),
+    0 2px 6px rgba(15, 23, 42, .06);
+}
+.pc2:hover::after,
+.pc2:focus-within::after { transform: scaleX(1); }
+.pc2:hover::before { opacity: 1; }
+
+/* ── Dismiss ──────────────────────────────────────────────────────── */
+.pc2-dismiss {
+  position: absolute; top: 10px; right: 10px;
+  width: 28px; height: 28px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 9px;
+  background: transparent; color: var(--pro-faint);
+  cursor: pointer; opacity: 0;
+  transition: opacity .2s ease, background .2s ease, color .2s ease;
+}
+.pc2:hover .pc2-dismiss,
+.pc2:focus-within .pc2-dismiss { opacity: 1; }
 .pc2-dismiss:hover { background: var(--pro-hover); color: var(--pro-text); }
-.pc2-top { display: flex; gap: 12px; align-items: center; padding-right: 24px; cursor: pointer; }
-.pc2-id { min-width: 0; }
-.pc2-name { font: 600 15px/1.3 var(--pro-font); color: var(--pro-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pc2-handle { font: 400 13px/1.3 var(--pro-font); color: var(--pro-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pc2-reason { margin-top: 12px; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 10px; border-radius: 999px; background: var(--pro-surface-2); border: 1px solid var(--pro-border); font: 500 12px/1.2 var(--pro-font); color: var(--pro-text-2); }
-.pc2-reason svg { color: var(--pro-gold); }
-.pc2-bio { margin-top: 10px; font: 400 13.5px/1.5 var(--pro-font); color: var(--pro-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.pc2-meta { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 14px; font: 400 12.5px/1.4 var(--pro-font); color: var(--pro-muted); }
-.pc2-meta span { display: inline-flex; align-items: center; gap: 5px; }
-.pc2-actions { margin-top: auto; padding-top: 16px; display: flex; gap: 8px; }
-.pc2-actions .pro-btn { flex: 1; }
+.pc2-dismiss:focus-visible {
+  opacity: 1; outline: 2px solid var(--pro-accent); outline-offset: 2px;
+}
+/* Touch devices have no hover — keep it reachable. */
+@media (hover: none) {
+  .pc2-dismiss { opacity: 1; }
+}
+
+/* ── Identity ─────────────────────────────────────────────────────── */
+.pc2-top {
+  display: flex; gap: 13px; align-items: center;
+  padding-right: 26px; cursor: pointer;
+  border-radius: 10px;
+}
+.pc2-top:focus-visible { outline: 2px solid var(--pro-accent); outline-offset: 4px; }
+
+/* Gradient ring around the avatar: 2px conic accent band + surface gap. */
+.pc2-avatar {
+  position: relative; flex-shrink: 0;
+  padding: 3px; border-radius: 50%;
+  background: conic-gradient(
+    from 140deg,
+    var(--pro-accent),
+    color-mix(in srgb, var(--pro-accent) 28%, var(--pro-surface)),
+    var(--pro-accent)
+  );
+  transition: transform .28s cubic-bezier(.22, 1, .36, 1), box-shadow .28s ease;
+}
+/* The gap between band and photo is painted by ::before (it sits under the
+   avatar, which is position:relative), so we never fight ProfileAvatar's
+   own inline box-shadow. */
+.pc2-avatar::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--pro-surface);
+}
+.pc2:hover .pc2-avatar {
+  transform: scale(1.04);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pro-accent) 12%, transparent);
+}
+
+.pc2-id { min-width: 0; flex: 1; }
+.pc2-name {
+  font: 600 16.5px/1.25 "Fraunces", Georgia, "Times New Roman", serif;
+  letter-spacing: -0.012em;
+  color: var(--pro-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: color .18s ease;
+}
+.pc2-top:hover .pc2-name { color: var(--pro-accent-text); }
+.pc2-handle {
+  margin-top: 2px;
+  font: 500 12.5px/1.3 var(--pro-font);
+  letter-spacing: .005em;
+  color: var(--pro-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ── Suggestion reason ────────────────────────────────────────────── */
+.pc2-reason {
+  margin-top: 13px; align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%;
+  padding: 4px 11px; border-radius: 999px;
+  background: color-mix(in srgb, var(--pro-accent) 8%, var(--pro-surface));
+  border: 1px solid color-mix(in srgb, var(--pro-accent) 20%, transparent);
+  font: 600 11.5px/1.35 var(--pro-font);
+  color: var(--pro-accent-text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pc2-reason svg { flex-shrink: 0; color: var(--pro-gold); }
+
+/* ── Bio ──────────────────────────────────────────────────────────── */
+.pc2-bio {
+  margin-top: 12px;
+  font: 400 13.5px/1.55 var(--pro-font);
+  color: var(--pro-text-2);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── Occupation / location chips ──────────────────────────────────── */
+.pc2-meta {
+  margin-top: 13px;
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.pc2-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  max-width: 100%;
+  padding: 4px 9px; border-radius: 7px;
+  background: var(--pro-surface-2);
+  border: 1px solid var(--pro-border);
+  font: 500 11.5px/1.3 var(--pro-font);
+  color: var(--pro-text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.pc2-chip svg { flex-shrink: 0; color: var(--pro-faint); }
+
+/* ── Footer: follower stat + connection state ─────────────────────── */
+/* margin-top:auto pushes the footer + actions to the card's bottom edge, so
+   cards of different content heights still line their buttons up in a row. */
+.pc2-foot {
+  margin-top: auto; padding-top: 13px;
+  border-top: 1px solid var(--pro-border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.pc2-stat {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 400 12.5px/1 var(--pro-font);
+  color: var(--pro-muted);
+}
+.pc2-stat svg { color: var(--pro-faint); }
+.pc2-stat b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--pro-text);
+}
+.pc2-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--pro-success) 10%, var(--pro-surface));
+  border: 1px solid color-mix(in srgb, var(--pro-success) 26%, transparent);
+  font: 700 10.5px/1.3 var(--pro-font);
+  letter-spacing: .03em; text-transform: uppercase;
+  color: var(--pro-success);
+  white-space: nowrap;
+}
+
+/* ── Actions ──────────────────────────────────────────────────────── */
+.pc2-actions {
+  margin-top: 12px;
+  display: flex; gap: 8px;
+}
+.pc2-actions .pro-btn {
+  flex: 1; min-width: 0;
+  height: 38px; border-radius: 10px;
+  font-weight: 600; letter-spacing: -0.005em;
+  transition:
+    background .18s ease, border-color .18s ease, color .18s ease,
+    box-shadow .18s ease, transform .18s ease;
+}
+.pc2-actions .pro-btn:active:not(:disabled) { transform: translateY(1px); }
+
+.pc2-actions .pro-btn-primary {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--pro-accent) 92%, #fff),
+    var(--pro-accent)
+  );
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--pro-accent) 35%, transparent),
+    0 6px 16px -8px color-mix(in srgb, var(--pro-accent) 55%, transparent);
+}
+.pc2-actions .pro-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--pro-accent), var(--pro-accent-hover));
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--pro-accent) 40%, transparent),
+    0 10px 22px -8px color-mix(in srgb, var(--pro-accent) 65%, transparent);
+}
+
+.pc2-actions .pro-btn-secondary {
+  background: var(--pro-surface);
+  border-color: var(--pro-border-strong);
+}
+.pc2-actions .pro-btn-secondary:hover:not(:disabled) {
+  background: var(--pro-hover);
+  border-color: color-mix(in srgb, var(--pro-accent) 40%, var(--pro-border-strong));
+  color: var(--pro-accent-text);
+}
+/* Already following → a quiet accent state instead of a neutral button. */
+.pc2-actions .pro-btn-secondary[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--pro-accent) 9%, var(--pro-surface));
+  border-color: color-mix(in srgb, var(--pro-accent) 28%, transparent);
+  color: var(--pro-accent-text);
+}
+.pc2-actions .pro-btn-secondary[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pro-accent) 14%, var(--pro-surface));
+}
+
+/* ── Dark mode refinements ────────────────────────────────────────── */
+html[data-mode="dark"] .pc2 {
+  background: linear-gradient(180deg, var(--pro-hover), var(--pro-surface) 55%);
+}
+html[data-mode="dark"] .pc2::before { opacity: .55; }
+html[data-mode="dark"] .pc2:hover,
+html[data-mode="dark"] .pc2:focus-within {
+  box-shadow:
+    0 20px 44px -20px rgba(0, 0, 0, .75),
+    0 0 0 1px color-mix(in srgb, var(--pro-accent) 22%, transparent);
+}
+html[data-mode="dark"] .pc2-chip { background: rgba(255, 255, 255, .04); }
+html[data-mode="dark"] .pc2-avatar::before { background: var(--pro-hover); }
+/* --pro-success is tuned for light surfaces; lift it for the dark tag. */
+html[data-mode="dark"] .pc2-tag {
+  background: rgba(74, 222, 128, .12);
+  border-color: rgba(74, 222, 128, .28);
+  color: #4ade80;
+}
+
+/* ── Narrow columns ───────────────────────────────────────────────── */
+@media (max-width: 400px) {
+  .pc2 { padding: 18px 15px 16px; }
+  .pc2-actions { flex-direction: column; }
+  .pc2-actions .pro-btn { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc2, .pc2-avatar, .pc2::after, .pc2::before, .pc2-actions .pro-btn {
+    transition: none;
+  }
+  .pc2:hover, .pc2:focus-within { transform: none; }
+  .pc2:hover .pc2-avatar { transform: none; }
+  .pc2:hover::after, .pc2:focus-within::after { transform: scaleX(1); }
+  .pc2-dismiss { opacity: 1; }
+}
 
 /* ── Phone top bar (Layout) ───────────────────────────────────────── */
 .m-topbar {

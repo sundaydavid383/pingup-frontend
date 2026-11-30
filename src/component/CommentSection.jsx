@@ -285,6 +285,7 @@ export default function CommentSection({ postId, commentsCount, initial = [], on
           <div className="cs-avatar">
             <ProfileAvatar
               user={{
+                _id: comment.user?._id,
                 name: authorName || "U",
                 profilePicUrl: comment.user?.profilePicUrl,
                 profilePicBackground: comment.user?.profilePicBackground,
@@ -489,6 +490,7 @@ export default function CommentSection({ postId, commentsCount, initial = [], on
         <div className="cs-avatar">
           <ProfileAvatar
             user={{
+              _id: currentUser?._id,
               name: currentUser?.full_name || currentUser?.name || "You",
               profilePicUrl: currentUser?.profilePicUrl,
               profilePicBackground: currentUser?.profilePicBackground,

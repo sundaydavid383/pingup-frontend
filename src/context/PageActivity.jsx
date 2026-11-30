@@ -2,8 +2,8 @@
 //
 // The main pages are kept alive in the background (see KeepAliveOutlet), like
 // tabs in X or Instagram: leaving and coming back shows exactly what you left.
-// A hidden page uses this to pause things that only make sense on screen
-// (reading aloud, listening, "this chat is open", …).
+// A hidden page uses this to pause work that only makes sense on screen.
+// Persistent playback is owned by its global context instead.
 import { createContext, useContext, useEffect, useRef } from "react";
 
 export const PageActiveContext = createContext(true);

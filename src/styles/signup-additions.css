@@ -1,0 +1,252 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Signup — the interactive parts.
+
+   Loaded after signupform.css, which keeps the dark-glass look. This
+   adds what the rewritten form needs: inline per-field errors, a
+   password strength meter, live handle availability, OTP pips, and the
+   responsive ladder the original never had (it had no media queries at
+   all, so the chip grid and the step spine were sized for one width).
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── Step heading ─────────────────────────────────────────────────── */
+.sf-step-head {
+  text-align: center;
+  margin-bottom: 18px;
+}
+.sf-step-head .sf-step-label { margin-bottom: 4px; }
+
+.sf-step-blurb {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: rgba(148, 163, 184, 0.72);
+  max-width: 38ch;
+  margin: 0 auto;
+}
+
+.sf-label { display: inline-flex; align-items: baseline; gap: 6px; }
+
+/* ── Inline errors ────────────────────────────────────────────────────
+   The old form put one error at a time into a toast that floated away,
+   so you fixed a field, pressed Continue, and met the next complaint.
+   Errors now sit under the field they belong to, all at once. */
+.sf-error {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #fca5a5;
+  animation: sf-err-in 0.18s ease;
+}
+.sf-error-center { justify-content: center; }
+.sf-error svg { flex-shrink: 0; }
+
+@keyframes sf-err-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.sf-field-invalid .sf-input,
+.sf-field-invalid .sf-textarea,
+.sf-field-invalid .sf-select-btn,
+.sf-field-invalid .sf-username-wrap .sf-input {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.05);
+}
+.sf-field-invalid .sf-input:focus,
+.sf-field-invalid .sf-textarea:focus {
+  border-color: rgba(248, 113, 113, 0.8);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12);
+}
+
+/* ── Match / availability lines ───────────────────────────────────── */
+.sf-match {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.sf-match.is-ok { color: #4ade80; }
+.sf-match.is-no { color: rgba(248, 113, 113, 0.8); }
+
+/* ── Password rules ───────────────────────────────────────────────────
+   Only the required rules are marked as failures. The rest are shown as
+   ways to make it stronger, because the old list flagged five rules in
+   red while the server enforced three — so two of those crosses could
+   never be cleared by anything that mattered. */
+.sf-val-bonus { color: rgba(148, 163, 184, 0.6); }
+.sf-val-item .sf-val-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.sf-val-tag {
+  margin-left: auto;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(148, 163, 184, 0.45);
+}
+
+.sf-pw-meter {
+  height: 4px;
+  margin-top: 9px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+.sf-pw-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+}
+.sf-pw-s0 { width: 0; }
+.sf-pw-s1 { width: 20%; background: #f87171; }
+.sf-pw-s2 { width: 40%; background: #fb923c; }
+.sf-pw-s3 { width: 60%; background: #fbbf24; }
+.sf-pw-s4 { width: 80%; background: #a3e635; }
+.sf-pw-s5 { width: 100%; background: #4ade80; }
+
+/* ── Live handle check ────────────────────────────────────────────── */
+.sf-username-wrap { position: relative; }
+.sf-input-username { padding-right: 40px; }
+
+.sf-handle-state {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  pointer-events: none;
+}
+.sf-handle-state .sf-ok { color: #4ade80; }
+.sf-handle-state .sf-no { color: rgba(248, 113, 113, 0.85); }
+
+.sf-spin { animation: sf-spin 0.8s linear infinite; }
+@keyframes sf-spin { to { transform: rotate(360deg); } }
+
+/* ── Interests ────────────────────────────────────────────────────── */
+.sf-chips-count {
+  font-size: 11.5px;
+  color: rgba(148, 163, 184, 0.6);
+  text-align: right;
+}
+
+/* ── Photo ────────────────────────────────────────────────────────── */
+/* It's a <label> now: clicking the zone used to fire the hidden input
+   *and* a JS .click(), which could open two file dialogs. */
+.sf-upload-zone { text-align: center; }
+
+.sf-avatar-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(10, 15, 28, 0.55);
+  color: #fff;
+}
+
+/* ── OTP ──────────────────────────────────────────────────────────── */
+.sf-otp-icon {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 2px;
+  border-radius: 50%;
+  font-size: 0;
+  background: rgba(var(--primary-rgb), 0.14);
+  color: var(--primary);
+}
+
+.sf-otp-pips {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 9px;
+}
+.sf-otp-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+.sf-otp-pip.is-filled {
+  background: var(--primary);
+  transform: scale(1.25);
+}
+
+.sf-resend-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  text-decoration: none;
+}
+.sf-resend-btn:disabled:hover { color: rgba(148, 163, 184, 0.7); }
+
+/* ── Buttons ──────────────────────────────────────────────────────── */
+.sf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.sf-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+  transform: none;
+}
+.sf-btn-primary:disabled:hover {
+  transform: none;
+  box-shadow: 0 4px 20px rgba(var(--primary-rgb), 0.25);
+}
+.sf-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.sf-char-count.is-near { color: #fbbf24; }
+
+/* Keyboard navigation in the gender list. */
+.sf-loc-option-cursor { background: rgba(var(--primary-rgb), 0.1); }
+
+/* ── Responsive ───────────────────────────────────────────────────────
+   signupform.css had no media queries, so everything was sized for one
+   width: on a 320px phone the chip rows and the 5-node spine both ran
+   past the edge. */
+@media (max-width: 480px) {
+  .sf-step-blurb { font-size: 12px; max-width: none; }
+  .sf-chip { padding: 7px 11px; font-size: 12px; }
+  .sf-chips-grid { gap: 6px; }
+  .sf-input, .sf-textarea { font-size: 15px; } /* 16px-ish stops iOS zooming */
+  .sf-pw-checks { padding: 10px 12px; }
+  .sf-val-item { font-size: 11.5px; }
+}
+
+@media (max-width: 380px) {
+  /* Five nodes plus four bars need the bars to give way, not the nodes —
+     a shrunken node is unreadable, a shorter bar is just a shorter bar. */
+  .sf-spine-bar { min-width: 8px; }
+  .sf-spine-node { width: 22px; height: 22px; font-size: 10px; }
+  .sf-chip { padding: 6px 10px; font-size: 11.5px; }
+  .sf-chip-emoji { font-size: 12px; }
+  .sf-input-otp { font-size: 19px; letter-spacing: 0.22em; }
+  .sf-btn { padding: 13px 14px; font-size: 13.5px; }
+  .sf-btn-back { min-width: 72px; }
+}
+
+/* A phone in landscape has almost no height: keep the chrome tight so the
+   fields themselves stay on screen. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .sf-step-head { margin-bottom: 10px; }
+  .sf-step-blurb { display: none; }
+  .sf-spine { margin-bottom: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-error, .sf-pw-meter-fill, .sf-otp-pip, .sf-btn { animation: none; transition: none; }
+  .sf-spin { animation-duration: 1.6s; }
+}

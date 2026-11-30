@@ -7,7 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import UserProfileButton from "./UserProfileButton";
 import { useSidebarTooltip } from "./shared/SidebarTooltipPortal";
 import useMediaQuery from "../hooks/useMediaQuery";
-import { MOBILE_QUERY } from "../constants/breakpoints";
+import { MOBILE_QUERY, COMPACT_SIDEBAR_QUERY } from "../constants/breakpoints";
 
 // Pages that need the room — the sidebar shows icons only there.
 const ICON_ONLY = ["/messages", "/settings", "/discover", "/profile"];
@@ -18,8 +18,11 @@ const Sidebar = React.forwardRef(({ sidebarOpen, setSidebarOpen }, ref) => {
   const { user } = useAuth();
   const { showTooltip, hideTooltip } = useSidebarTooltip();
 
-  const collapsed = ICON_ONLY.some((p) => location.pathname.startsWith(p));
   const isMobile = useMediaQuery(MOBILE_QUERY);
+  const isCompact = useMediaQuery(COMPACT_SIDEBAR_QUERY);
+  // Icons only on pages that need the room, and on every page at tablet widths.
+  // The phone drawer always shows labels.
+  const collapsed = !isMobile && (isCompact || ICON_ONLY.some((p) => location.pathname.startsWith(p)));
 
   // Only react when the breakpoint is actually crossed (not on every resize,
   // which fires when the mobile URL bar or keyboard changes the height).

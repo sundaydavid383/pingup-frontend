@@ -10,44 +10,46 @@
 
 /* ── THEME TOKENS ── */
 .bible-page.br[data-theme="light"] {
-  --br-bg:            #fbfaf7;   /* warm paper */
-  --br-surface:       #ffffff;
-  --br-sunk:          #f3f2ee;
-  --br-border:        rgba(28, 25, 23, 0.09);
-  --br-border-strong: rgba(28, 25, 23, 0.16);
-  --br-ink:           #1c1b19;
-  --br-ink-soft:      #44403c;
-  --br-ink-muted:     #78716c;
-  --br-ink-faint:     #a8a29e;
-  --br-accent:        #1e3a8a;
-  --br-accent-soft:   rgba(30, 58, 138, 0.08);
-  --br-hover:         rgba(28, 25, 23, 0.05);
-  --br-highlight:     rgba(234, 179, 8, 0.22);
-  --br-header-bg:     rgba(251, 250, 247, 0.88);
+  --br-bg:            var(--pro-bg, #fbfaf7);
+  --br-surface:       var(--pro-surface, #ffffff);
+  --br-sunk:           var(--pro-surface-2, #f3f2ee);
+  --br-border:         var(--pro-border, rgba(28, 25, 23, 0.09));
+  --br-border-strong:  var(--pro-border-strong, rgba(28, 25, 23, 0.16));
+  --br-ink:            var(--pro-text, #1c1b19);
+  --br-ink-soft:       var(--pro-text-2, #44403c);
+  --br-ink-muted:      var(--pro-muted, #78716c);
+  --br-ink-faint:      var(--pro-faint, #a8a29e);
+  --br-accent:         var(--pro-accent, var(--primary-color, #2f5bd8));
+  --br-accent-text:    var(--pro-accent-contrast, #ffffff);
+  --br-accent-soft:    var(--pro-accent-soft, color-mix(in srgb, var(--br-accent) 10%, transparent));
+  --br-hover:          var(--pro-hover, color-mix(in srgb, var(--br-accent) 6%, transparent));
+  --br-highlight:      color-mix(in srgb, var(--br-accent) 18%, transparent);
+  --br-header-bg:      color-mix(in srgb, var(--br-bg) 88%, transparent);
   --br-shadow:        0 1px 2px rgba(28, 25, 23, 0.05);
   --br-pop-shadow:    0 18px 40px -12px rgba(28, 25, 23, 0.22), 0 2px 6px rgba(28, 25, 23, 0.06);
-  --br-selection:     rgba(30, 58, 138, 0.16);
+  --br-selection:     color-mix(in srgb, var(--br-accent) 18%, transparent);
   color-scheme: light;
 }
 
 .bible-page.br[data-theme="dark"] {
-  --br-bg:            #0c0f14;
-  --br-surface:       #141821;
-  --br-sunk:          #10131a;
-  --br-border:        rgba(255, 255, 255, 0.07);
-  --br-border-strong: rgba(255, 255, 255, 0.13);
-  --br-ink:           #e7e5e0;   /* soft off-white, less glare */
-  --br-ink-soft:      #c4c1ba;
-  --br-ink-muted:     #918d86;
-  --br-ink-faint:     #66625c;
-  --br-accent:        #a5b4fc;
-  --br-accent-soft:   rgba(165, 180, 252, 0.10);
-  --br-hover:         rgba(255, 255, 255, 0.05);
-  --br-highlight:     rgba(234, 179, 8, 0.16);
-  --br-header-bg:     rgba(12, 15, 20, 0.86);
+  --br-bg:            var(--pro-bg, #0b1120);
+  --br-surface:       var(--pro-surface, #111827);
+  --br-sunk:           var(--pro-surface-2, #0f172a);
+  --br-border:         var(--pro-border, rgba(255, 255, 255, 0.07));
+  --br-border-strong:  var(--pro-border-strong, rgba(255, 255, 255, 0.13));
+  --br-ink:            var(--pro-text, #e7e5e0);
+  --br-ink-soft:       var(--pro-text-2, #c4c1ba);
+  --br-ink-muted:      var(--pro-muted, #918d86);
+  --br-ink-faint:      var(--pro-faint, #66625c);
+  --br-accent:         var(--pro-accent, var(--primary-color, #4a73e8));
+  --br-accent-text:    var(--pro-accent-contrast, #ffffff);
+  --br-accent-soft:    var(--pro-accent-soft, color-mix(in srgb, var(--br-accent) 14%, transparent));
+  --br-hover:          var(--pro-hover, color-mix(in srgb, var(--br-accent) 8%, transparent));
+  --br-highlight:      color-mix(in srgb, var(--br-accent) 16%, transparent);
+  --br-header-bg:      color-mix(in srgb, var(--br-bg) 88%, transparent);
   --br-shadow:        0 1px 2px rgba(0, 0, 0, 0.3);
   --br-pop-shadow:    0 18px 40px -12px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.4);
-  --br-selection:     rgba(165, 180, 252, 0.25);
+  --br-selection:     color-mix(in srgb, var(--br-accent) 25%, transparent);
   color-scheme: dark;
 }
 
@@ -721,18 +723,59 @@
 
 /* ── RESPONSIVE ── */
 @media (max-width: 720px) {
-  .br-header-inner { grid-template-columns: auto 1fr auto; height: 58px; padding: 0 12px; gap: 8px; }
-  .br-brand-text { display: none; }
-  .br-picker { justify-self: stretch; min-width: 0; }
-  .br-ref-btn { width: 100%; justify-content: space-between; }
+  .br-header-inner {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand tools"
+      "picker picker";
+    height: auto;
+    min-height: 0;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 10px;
+    gap: 8px;
+  }
+  .br-brand { grid-area: brand; min-width: 0; }
+  .br-brand-mark { width: 32px; height: 32px; }
+  .br-brand-text { display: flex; min-width: 0; }
+  .br-brand-text strong { font-size: 15px; }
+  .br-brand-text small { display: none; }
+  .br-picker { grid-area: picker; justify-self: stretch; width: 100%; min-width: 0; }
+  .br-tools { grid-area: tools; gap: 2px; }
+  .br-icon-btn { width: 36px; height: 36px; }
+  .br-ref-btn { width: 100%; height: 42px; justify-content: space-between; }
   .br-size { margin: 0; border: none; }
-  .br-size-btn { width: 32px; }
-  .br-pop--center { position: fixed; top: 66px; left: 12px; right: 12px; width: auto; transform: none; animation-name: br-pop-in; }
-  .br-pop--right { position: fixed; top: 66px; left: 12px; right: 12px; width: auto; }
+  .br-size-btn { width: 30px; }
+  .br-pop {
+    position: fixed;
+    top: calc(110px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 122px - env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .br-pop--center { transform: none; animation-name: br-pop-in; }
+  .br-pop--right { right: 12px; }
   .bible-page.br .br-main { padding: 28px 18px 40px; }
   .br-section-title { font-size: 24px; }
   .br-chapter-grid { grid-template-columns: repeat(6, 1fr); }
   .br-nav-btn { font-size: 15px; min-height: 60px; }
+}
+
+@media (max-width: 400px) {
+  .br-header-inner { padding-right: 8px; padding-left: 8px; }
+  .br-brand { gap: 7px; padding-right: 2px; }
+  .br-brand-text strong { font-size: 14px; }
+  .br-tools { gap: 0; }
+  .br-icon-btn { width: 34px; height: 36px; }
+  .br-size-btn { width: 28px; }
+  .br-ref-btn { padding-right: 10px; padding-left: 11px; font-size: 14px; }
+  .bible-page.br .br-main { padding: 22px 14px 32px; }
+  .br-chapter-nav { gap: 8px; margin-top: 36px; padding-top: 18px; }
+  .br-nav-btn { gap: 5px; padding: 10px 8px; font-size: 13px; }
+  .br-nav-btn span { overflow-wrap: anywhere; }
+  .br-nav-btn small { font-size: 10px; }
+  .bible-page.br .br-card { padding-right: 16px; padding-left: 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

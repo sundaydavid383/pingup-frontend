@@ -3,6 +3,14 @@ import { CallContext } from "../context/CallContext";
 import { startRingtone, stopRingtone, primeAudioOnGesture } from "../utils/ringtone";
 import { prefetchIceServers } from "../utils/iceServers";
 import { postToServiceWorker } from "../utils/push";
+import {
+  SESSION_LABELS,
+  heldElsewhere,
+  heldHere,
+  holdSession,
+  raiseConflict,
+  releaseSession,
+} from "../utils/liveSessionLock";
 
 const REJECT_MESSAGES = {
   offline: "They’re offline and can’t get call alerts right now",
@@ -28,6 +36,10 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
   const socketRef = useRef(socket);
   const userRef = useRef(user);
   const timersRef = useRef({});
+  // The last dial, so "I've allowed it — try again" can place it again.
+  const lastAttemptRef = useRef(null);
+  // How the cross-tab lock ends a call held by this tab (endCall is below).
+  const endCallRef = useRef(null);
   ctxRef.current = ctx;
   rtcRef.current = webrtcManager;
   socketRef.current = socket;
@@ -46,6 +58,7 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
     stopRingtone();
     clearAllTimers();
     rtcRef.current?.cleanup();
+    releaseSession({ kind: "call" }); // every call ends through here
     const c = ctxRef.current;
     if (!c) return;
     if (message) {
@@ -68,16 +81,44 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
       setTimeout(() => c?.setCallError(null), 3000);
       return null;
     }
+    // Already live in *this* tab — a group call or a broadcast holding the
+    // camera. Switching tabs isn't the answer here; leaving that is.
+    const mine = heldHere();
+    if (mine && mine.kind !== "call") {
+      c.setCallError(`Leave your ${SESSION_LABELS[mine.kind] || "session"} first`);
+      setTimeout(() => c.setCallError(null), 3500);
+      return null;
+    }
+    // One live session per person across every tab: dialling from a second
+    // tab while the first is in a call or a meeting would open a second
+    // camera and leave two of you in the room.
+    const otherTab = heldElsewhere();
+    if (otherTab) {
+      raiseConflict({
+        holder: otherTab,
+        attempt: { kind: "call", id: receiverId, label: receiverName, video: callType === "video" },
+      });
+      return null;
+    }
     clearTimer("clear");
+    c.setMediaIssue?.(null);
     const callId = c.initiateCall(receiverId, receiverName, callType, receiverImage);
     if (!callId) return null;
+    holdSession({ kind: "call", id: callId, label: receiverName }, () => endCallRef.current?.());
 
     // Ask for mic/camera now (we're inside the click), in parallel with ringing.
+    // If the browser refuses, stop the call and walk the person through
+    // unblocking it rather than flashing a toast they can't act on.
     rtcRef.current.prepareMedia(callType).catch(() => {
-      if (isCurrent(callId)) {
-        s.emit("callEnded", { callId });
-        finish("Microphone permission is needed to call", { failed: true });
-      }
+      if (!isCurrent(callId)) return;
+      s.emit("callEnded", { callId });
+      ctxRef.current?.clearCall();
+      ctxRef.current?.setCallStatusMessage(null);
+      stopRingtone();
+      clearAllTimers();
+      rtcRef.current?.cleanup();
+      releaseSession({ kind: "call" }); // this path never reaches finish()
+      lastAttemptRef.current = { receiverId, receiverName, callType, receiverImage };
     });
 
     s.emit("callInitiated", { callId, receiverId, callType, timestamp: new Date().toISOString() });
@@ -97,6 +138,24 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
     if (!c || c.direction !== "incoming" || !s) return;
     const { callId, type } = c;
 
+    const mine = heldHere();
+    if (mine && mine.kind !== "call") {
+      ctxRef.current.setCallError(`Leave your ${SESSION_LABELS[mine.kind] || "session"} to answer`);
+      setTimeout(() => ctxRef.current?.setCallError(null), 3500);
+      return;
+    }
+    // The ring arrives in every tab this person has open. Answering in one
+    // while another is already live is the same clash as dialling.
+    const otherTab = heldElsewhere();
+    if (otherTab && otherTab.id !== callId) {
+      raiseConflict({
+        holder: otherTab,
+        attempt: { kind: "answer", id: callId, label: c.initiatorName || "this call" },
+      });
+      return;
+    }
+    holdSession({ kind: "call", id: callId, label: c.initiatorName }, () => endCallRef.current?.());
+
     stopRingtone();
     clearTimer("ring");
     postToServiceWorker({ type: "CLEAR_CALL_NOTIFICATION", callId });
@@ -111,9 +170,15 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
       if (!isCurrent(callId)) return;
       await rtcRef.current.start({ callId, asInitiator: false });
     } catch {
+      // The permission guide is already on screen (CallContainer reacts to the
+      // MEDIA error); just take the call down cleanly.
       if (isCurrent(callId)) {
         s.emit("callEnded", { callId });
-        finish("Microphone permission is needed to answer", { failed: true });
+        ctxRef.current.clearCall();
+        ctxRef.current.setCallStatusMessage(null);
+        clearAllTimers();
+        rtcRef.current?.cleanup();
+        releaseSession({ kind: "call" }); // ditto
       }
     }
   }, [finish]);
@@ -127,6 +192,7 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
     clearAllTimers();
     ctxRef.current.clearCall();
     ctxRef.current.setCallStatusMessage(null);
+    releaseSession({ kind: "call" });
   }, []);
 
   const endCall = useCallback(() => {
@@ -135,6 +201,7 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
     socketRef.current?.emit("callEnded", { callId: c.callId, timestamp: new Date().toISOString() });
     finish(null);
   }, [finish]);
+  endCallRef.current = endCall;
 
   // ─── Connection health → UI ─────────────────────────────────────────────────
   const onConnectionState = useCallback((state) => {
@@ -232,6 +299,7 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
       stopRingtone();
       clearAllTimers();
       rtcRef.current?.cleanup();
+      releaseSession({ kind: "call" });
       ctxRef.current.clearCall();
       ctxRef.current.setCallStatusMessage(
         reason === "answered_elsewhere" ? null : `Missed call from ${c.initiatorName || "someone"}`
@@ -265,6 +333,21 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
     return () => Object.entries(handlers).forEach(([e, h]) => socket.off(e, h));
   }, [socket, acceptCall, rejectCall, finish]);
 
+  /* Answered from the device notification while this window was already
+     ringing: the socket won't re-send a call we already hold, so take the
+     instruction directly. */
+  useEffect(() => {
+    const onAnswerRequest = (e) => {
+      const id = e.detail?.callId;
+      const c = call();
+      if (!id || !c || c.callId !== id || c.direction !== "incoming") return;
+      sessionStorage.removeItem("autoAcceptCall");
+      acceptCall();
+    };
+    window.addEventListener("answerCallFromNotification", onAnswerRequest);
+    return () => window.removeEventListener("answerCallFromNotification", onAnswerRequest);
+  }, [acceptCall]);
+
   // Hang up cleanly if the tab is closed mid-call.
   useEffect(() => {
     const onUnload = () => {
@@ -275,7 +358,25 @@ const useCallManager = ({ socket, user, webrtcManager }) => {
     return () => window.removeEventListener("pagehide", onUnload);
   }, []);
 
-  return { initiateCall, acceptCall, answerCall: acceptCall, rejectCall, endCall, onConnectionState };
+  /** Redial the call that just failed on permissions. Consumes the attempt. */
+  const retryLastCall = useCallback(() => {
+    const a = lastAttemptRef.current;
+    lastAttemptRef.current = null;
+    rtcRef.current?.cleanup(); // drop the cached rejection so we ask again
+    if (!a) return null;
+    return initiateCall(a.receiverId, a.receiverName, a.callType, a.receiverImage);
+  }, [initiateCall]);
+
+  return {
+    initiateCall,
+    acceptCall,
+    answerCall: acceptCall,
+    rejectCall,
+    endCall,
+    retryLastCall,
+    lastAttemptRef,
+    onConnectionState,
+  };
 };
 
 export default useCallManager;

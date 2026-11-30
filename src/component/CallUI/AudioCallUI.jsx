@@ -1,15 +1,18 @@
 import React, { useContext, useEffect, useRef, useState, useCallback } from "react";
-import { Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX, MessageCircle } from "lucide-react";
+import { Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX, MessageCircle, Minimize2, Maximize2 } from "lucide-react";
+import ProfileAvatar from "../shared/ProfileAvatar";
 import { CallContext } from "../../context/CallContext";
 
 const AudioCallUI = ({
-  localStream,
   remoteStream,
   onEndCall,
   onMuteToggle,
   onSpeakerToggle,
   isMuted = false,
   isSpeakerOn = true,
+  isMinimized = false,
+  onMinimize,
+  onExpand,
 }) => {
   const callContext = useContext(CallContext);
   const remoteAudioRef = useRef(null);
@@ -21,6 +24,12 @@ const AudioCallUI = ({
 
   const call              = callContext?.currentCall ?? null;
   const callStatusMessage = callContext?.callStatusMessage;
+  const connectedStatus = callContext?.CALL_STATES?.CONNECTED;
+  const connectingStatus = callContext?.CALL_STATES?.CONNECTING;
+  const setCallStatusMessage = callContext?.setCallStatusMessage;
+  const peerName = call?.direction === "incoming" ? call.initiatorName : call?.receiverName;
+  const peerImage = call?.direction === "incoming" ? call.initiatorImage : call?.receiverImage;
+  const peerId = call?.direction === "incoming" ? call.initiatorId : call?.receiverId;
 
   // ─── Attach remote stream to audio element ───────────────────────────────────
   useEffect(() => {
@@ -68,20 +77,12 @@ const AudioCallUI = ({
     });
   }, [isSpeakerOn]);
 
-  // ─── Call timer + CONNECTING status message ───────────────────────────────────
+  // ─── Call timer ───────────────────────────────────────────────────────────────
   useEffect(() => {
-    const status    = call?.status;
-    const CONNECTED  = callContext?.CALL_STATES?.CONNECTED;
-    const CONNECTING = callContext?.CALL_STATES?.CONNECTING;
-
-    if (status === CONNECTED && !timerStartedRef.current) {
+    if (call?.status === connectedStatus && !timerStartedRef.current) {
       console.log("📞 AudioCallUI: Call connected — starting timer");
       timerStartedRef.current  = true;
       callStartTimeRef.current = Date.now();
-
-      if (!callStatusMessage) {
-        callContext.setCallStatusMessage("✅ Connected");
-      }
 
       timerIntervalRef.current = setInterval(() => {
         const elapsed = Math.floor((Date.now() - callStartTimeRef.current) / 1000);
@@ -94,13 +95,6 @@ const AudioCallUI = ({
             : `${pad(m)}:${pad(s)}`
         );
       }, 1000);
-
-    } else if (status === CONNECTING) {
-      // ✅ restored: set connecting status message
-      console.log("📞 AudioCallUI: Call is connecting");
-      if (!callStatusMessage) {
-        callContext.setCallStatusMessage("🔗 Connecting to " + call.receiverName + "...");
-      }
     }
 
     return () => {
@@ -109,7 +103,17 @@ const AudioCallUI = ({
         timerIntervalRef.current = null;
       }
     };
-  }, [call?.status]);
+  }, [call?.status, connectedStatus]);
+
+  useEffect(() => {
+    if (callStatusMessage) return;
+    if (call?.status === connectedStatus) {
+      setCallStatusMessage?.("✅ Connected");
+    } else if (call?.status === connectingStatus) {
+      console.log("📞 AudioCallUI: Call is connecting");
+      setCallStatusMessage?.("🔗 Connecting to " + (peerName || "contact") + "...");
+    }
+  }, [call?.status, callStatusMessage, connectedStatus, connectingStatus, peerName, setCallStatusMessage]);
 
   // ─── Tap-to-play for iOS autoplay workaround ─────────────────────────────────
   const handleTapToPlay = useCallback(() => {
@@ -202,17 +206,42 @@ const AudioCallUI = ({
 
       {/* Full-screen container */}
       <div
-        style={{
-          position: "fixed",
-          inset: 0,
-          zIndex: 40,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "linear-gradient(180deg, #050c20 0%, #070e1c 45%, #040810 100%)",
-          overflow: "hidden",
-        }}
+        className={`acu-call-modal${isMinimized ? " is-minimized" : ""}`}
+        role={isMinimized ? undefined : "dialog"}
+        aria-modal={isMinimized ? undefined : "true"}
+        aria-label={isMinimized ? undefined : `Voice call with ${peerName || "contact"}`}
+        style={isMinimized
+          ? {
+              position: "fixed",
+              inset: "auto 16px 16px auto",
+              zIndex: 10010,
+              width: "min(360px, calc(100vw - 32px))",
+              height: "auto",
+              overflow: "visible",
+              background: "transparent",
+            }
+          : {
+              position: "fixed",
+              inset: 0,
+              zIndex: 10000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "linear-gradient(180deg, #050c20 0%, #070e1c 45%, #040810 100%)",
+              overflow: "hidden",
+            }}
       >
+        <button type="button" className="acu-minimize" onClick={onMinimize} aria-label="Continue call in background" title="Continue in background">
+          <Minimize2 size={18} />
+        </button>
+        <div className="acu-mini-card">
+          <div className="acu-mini-copy">
+            <strong>Voice call · {callTimer}</strong>
+            <span>{peerName || "Contact"} · {statusLabel}</span>
+          </div>
+          <button type="button" onClick={onExpand} aria-label="Expand call" title="Return to call"><Maximize2 size={18} /></button>
+          <button type="button" className="sc-call-mini-end" onClick={onEndCall} aria-label="End call" title="End call"><PhoneOff size={18} /></button>
+        </div>
         {/* Top radial glow */}
         <div
           style={{
@@ -274,50 +303,12 @@ const AudioCallUI = ({
               />
             ))}
 
-            {call.receiverImage ? (
-              <img
-                src={call.receiverImage}
-                alt={call.receiverName}
-                style={{
-                  position: "relative",
-                  zIndex: 2,
-                  width: 104,
-                  height: 104,
-                  borderRadius: "50%",
-                  objectFit: "cover",
-                  border: "1.5px solid rgba(var(--primary-rgb, 59,92,203), 0.4)",
-                  boxShadow: "0 0 0 5px rgba(var(--primary-rgb, 59,92,203), 0.07)",
-                  display: "block",
-                }}
-              />
-            ) : (
-              <div
-                style={{
-                  position: "relative",
-                  zIndex: 2,
-                  width: 104,
-                  height: 104,
-                  borderRadius: "50%",
-                  background: "linear-gradient(135deg, var(--secondary, #1a294a) 0%, #0d1a35 100%)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 36,
-                  fontWeight: 600,
-                  color: "rgba(var(--primary-rgb, 59,92,203), 0.85)",
-                  border: "1.5px solid rgba(var(--primary-rgb, 59,92,203), 0.35)",
-                  boxShadow: "0 0 0 5px rgba(var(--primary-rgb, 59,92,203), 0.07)",
-                  letterSpacing: -1,
-                }}
-              >
-                {call.receiverName
-                  ?.split(" ")
-                  .map((n) => n[0])
-                  .join("")
-                  .toUpperCase()
-                  .slice(0, 2) || "??"}
-              </div>
-            )}
+            {/* Looks the photo up by id when the call payload has none. */}
+            <ProfileAvatar
+              user={{ _id: peerId, name: peerName, profilePicUrl: peerImage || "" }}
+              size={104}
+              className="call-ui-avatar"
+            />
           </div>
 
           {/* Status pill */}
@@ -365,7 +356,7 @@ const AudioCallUI = ({
               textAlign: "center",
             }}
           >
-            {call.receiverName}
+            {peerName}
           </div>
 
           <div

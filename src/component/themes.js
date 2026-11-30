@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
-import { FaArrowDown } from "react-icons/fa";
-import "./themeDropdown.css";
-import { useTheme } from "../context/ThemeContext";
+// themes.js — the theme catalogue and the token maths.
+//
+// The picker UI lives in AppearancePicker.jsx; this module is data + helpers
+// only, so ThemeContext can import it without pulling in any components
+// (and without a circular dependency through the context).
 
 // Theme map with consistent primary variables
 export const THEMES = {
@@ -372,6 +373,11 @@ export const themeVarsFor = (key) => {
   const H = theme.vars["--primary-hover"] || mix(P, "#000000", 0.85);
   const [r, g, b] = hexToRgb(P);
   const dark = mode === "dark";
+  const linearChannel = (value) => {
+    const channel = value / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  };
+  const accentLuminance = 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
 
   return {
     ...theme.vars,
@@ -396,6 +402,7 @@ export const themeVarsFor = (key) => {
     "--pro-accent": P,
     "--pro-accent-hover": H,
     "--pro-accent-soft": dark ? `rgba(${r}, ${g}, ${b}, 0.16)` : mix(P, "#ffffff", 0.08),
+    "--pro-accent-contrast": accentLuminance > 0.179 ? "#0b1120" : "#ffffff",
     "--pro-accent-text": dark ? mix(P, "#ffffff", 0.5) : mix(H, "#000000", 0.82),
     ...(dark
       ? DARK_SURFACES
@@ -422,194 +429,3 @@ export const applyThemeVars = (themeVars, container) => {
   lastAppliedKeys = new Set(Object.keys(themeVars));
 };
 
-const MAX_Z = 2147483647;
-const ThemeDropdown = ({
-  onChange = () => { },
-  currentTheme: externalTheme,
-  containerRef = { current: null },
-  items = [],
-}) => {
-  const hostRef = useRef(null);
-  const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState({ top: 0, left: 0, width: 20 });
-  const { currentTheme, setCurrentTheme, chooseTheme, THEME_KEY } = useTheme();
-
-  // Apply theme on mount
-  useEffect(() => {
-    const savedTheme = localStorage.getItem(THEME_KEY) || "Default";
-    const initialTheme = externalTheme || savedTheme;
-    setCurrentTheme(initialTheme);
-
-    if (containerRef.current) {
-      applyThemeVars(
-        themeVarsFor(initialTheme),
-        containerRef.current
-      );
-    }
-  }, [containerRef]);
-
-  // Sync externalTheme if parent changes it
-  useEffect(() => {
-    if (externalTheme && externalTheme !== currentTheme) {
-      setCurrentTheme(externalTheme);
-      if (containerRef.current) {
-        applyThemeVars(
-          themeVarsFor(externalTheme),
-          containerRef.current
-        );
-      }
-      localStorage.setItem(THEME_KEY, externalTheme);
-    }
-  }, [externalTheme, containerRef, currentTheme, THEME_KEY]);
-
-  const computePosition = () => {
-    const btn = hostRef.current?.querySelector("button");
-    if (!btn) return;
-
-    const rect = btn.getBoundingClientRect();
-    const menuWidth = 220;
-    const gap = 8;
-
-    let left = rect.right - menuWidth;
-    if (left < 8) left = rect.left;
-
-    const top = Math.min(window.innerHeight - 48, rect.bottom + gap);
-    setCoords({ top: Math.max(8, top), left, width: menuWidth });
-  };
-
-  const toggleOpen = (event, next = null) => {
-    event?.stopPropagation?.();
-    const val = next === null ? !open : next;
-    if (val) {
-      computePosition();
-      requestAnimationFrame(() => setOpen(true));
-    } else {
-      setOpen(false);
-    }
-  };
-
-  const handleSelect = (key, event) => {
-    // Stop propagation to prevent closing parent dropdowns
-    event?.stopPropagation?.();
-    (chooseTheme || setCurrentTheme)(key); // a real choice: save it to the account
-    if (containerRef.current) {
-      applyThemeVars(
-        themeVarsFor(key),
-        containerRef.current
-      );
-    }
-    localStorage.setItem(THEME_KEY, key);
-    onChange(key);
-    setOpen(false);
-  };
-
-  const Menu = (
-    <div
-      className="theme-dropdown-portal"
-      style={{
-        position: "absolute",
-        top: coords.top,
-        left: coords.left,
-        width: coords.width,
-        zIndex: 1000,
-        pointerEvents: "auto",
-      }}
-      role="menu"
-      aria-hidden={!open}
-      onClick={(e) => {
-        e.stopPropagation();
-      }}
-    >
-      <div className="theme-dropdown-panel" role="list">
-        {items && items.length > 0 && (
-          <div className="theme-settings-section" style={{ padding: 8 }}>
-            {items.map((it, i) => (
-                  <button
-                    key={`s-${i}`}
-                    className="theme-dropdown-item"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      it.onClick && it.onClick();
-                      setOpen(false);
-                    }}
-                  >
-              </button>
-            ))}
-            <div style={{ height: 8 }} />
-          </div>
-        )}
-
-        {Object.keys(THEMES).map((key) => {
-          const theme = THEMES[key];
-          const selected = currentTheme === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="menuitem"
-              className={`theme-dropdown-item ${selected ? "selected" : ""}`}
-              onClick={(event) => handleSelect(key, event)}
-            >
-              <div className="theme-preview">
-                <span
-                  className="theme-swatch"
-                  aria-hidden
-                  style={{
-                    background: theme.vars["--input-accent"],
-                    boxShadow: `inset 0 0 0 2px ${theme.vars["--input-accent"]}22`,
-                    border: `1px dashed var(--white)`
-                  }}
-                />
-                <span className="theme-name">{theme.name}</span>
-              </div>
-              {selected && <span className="theme-check">✓</span>}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  return (
-    <>
-      <div ref={hostRef} className="chatbox-theme-picker" style={{ display: "inline-block", position: "relative" }}>
-        <button
-          type="button"
-          className="p-2 hover:brightness-110 active:scale-95 transition"
-          aria-label="Change Theme"
-          onClick={(event) => toggleOpen(event)}
-          style={{
-            backgroundColor: THEMES[currentTheme]?.vars["--input-accent"] || "#6366f1",
-            color: "white",
-            borderRadius: "8px",
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            fontWeight: "500",
-            fontSize: "14px",
-            padding: "6px 12px",
-          }}
-        >
-          Theme
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-            stroke="currentColor"
-            className="w-5 h-5"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 3v1m0 16v1m8.66-10h-1M4.34 12h-1m15.07 6.07l-.7-.7M6.34 6.34l-.7-.7m12.73 12.73l-.7-.7M6.34 17.66l-.7-.7M12 5a7 7 0 000 14 7 7 0 000-14z"
-            />
-          </svg>
-        </button>
-        {open && Menu}
-      </div>
-    </>
-  );
-};
-
-export default ThemeDropdown;

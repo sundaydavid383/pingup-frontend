@@ -8,6 +8,14 @@ import toast from "react-hot-toast";
 import { useSocket } from "./SocketContext";
 import { useAuth } from "./AuthContext";
 import { getIceServers, prefetchIceServers } from "../utils/iceServers";
+import {
+  SESSION_LABELS,
+  heldElsewhere,
+  heldHere,
+  holdSession,
+  raiseConflict,
+  releaseSession,
+} from "../utils/liveSessionLock";
 
 const LiveContext = createContext(null);
 export const useLive = () => useContext(LiveContext);
@@ -39,12 +47,27 @@ export function LiveProvider({ children }) {
   const [viewerCount, setViewerCount] = useState(0);
   const [hearts, setHearts] = useState([]);
   const [audience, setAudience] = useState([]); // host only: who is watching now
+  const [pinnedId, setPinnedId] = useState(null); // pinned comment id
+  const [restricted, setRestricted] = useState(false); // viewer: host muted my comments
+  const [guests, setGuests] = useState([]); // guest speakers (host + viewers see this)
+  const [guestStreams, setGuestStreams] = useState({}); // guestId -> MediaStream (rendered tiles)
+  const [guestInvite, setGuestInvite] = useState(null); // viewer: pending invite { liveId, from, title }
 
   const hostStreamRef = useRef(null);
   const hostPcs = useRef(new Map()); // viewer socketId -> { pc, pending: [] }
   const viewerPc = useRef(null); // { pc, pending: [] }
+  // Guest-speaker media: guest publishes to host; host relays to each viewer.
+  // Everything is keyed by guestId so multiple guests stay independent.
+  const guestPubPc = useRef(null); // guest side: pc sending my media to the host
+  const guestHostPcs = useRef(new Map()); // host side: guestId -> { pc, stream, pending }
+  const guestRelays = useRef(new Map()); // host side: `${guestId}:${viewerSocket}` -> { pc, pending }
+  const viewerGuestPcs = useRef(new Map()); // viewer side: guestId -> { pc, stream, pending }
   const studioRef = useRef(null);
   const watchingRef = useRef(null);
+  // The lock needs to end this tab's live session on request; both enders are
+  // defined further down.
+  const endLiveRef = useRef(null);
+  const stopWatchingRef = useRef(null);
   useEffect(() => { studioRef.current = studio; }, [studio]);
   useEffect(() => { watchingRef.current = watching; }, [watching]);
 
@@ -106,10 +129,24 @@ export function LiveProvider({ children }) {
     if (watchingRef.current) return toast.error("Close the live video you're watching first.");
     if (studioRef.current) return;
     if (!navigator.mediaDevices?.getUserMedia) return toast.error("Going live needs a secure (https) page and a browser with camera access.");
+    const mineHere = heldHere();
+    if (mineHere && mineHere.kind !== "host") {
+      return toast.error(`Leave your ${SESSION_LABELS[mineHere.kind] || "session"} first.`);
+    }
+    // Another tab is already live or in a call — one or the other, not both.
+    const otherTab = heldElsewhere();
+    if (otherTab) {
+      raiseConflict({ holder: otherTab, attempt: { kind: "host", label: "Live video" } });
+      return;
+    }
     prefetchIceServers();
     setComments([]);
     setViewerCount(0);
     setStudio({ stage: "setup" });
+    // Claimed from the setup screen: the camera preview is already running.
+    holdSession({ kind: "host", id: "studio", label: "Live video" }, () =>
+      endLiveRef.current?.()
+    );
     try {
       await startPreview();
     } catch (err) {
@@ -131,7 +168,16 @@ export function LiveProvider({ children }) {
         return;
       }
       setAudience([]);
+      setGuests([]);
+      setGuestStreams({});
+      setPinnedId(null);
+      setRestricted(false);
       setStudio({ stage: "live", liveId: res.liveId, startedAt: Date.now(), title: res.live?.title, audience: res.live?.audience });
+      // Now that it's a real broadcast, name it on the claim.
+      holdSession(
+        { kind: "host", id: res.liveId, label: res.live?.title || "Live video" },
+        () => endLiveRef.current?.()
+      );
     });
   }, []);
 
@@ -139,11 +185,23 @@ export function LiveProvider({ children }) {
     const st = studioRef.current;
     if (st?.liveId) socketRef.current?.emit("live:end", { liveId: st.liveId });
     closeHostPcs();
+    for (const { pc } of guestHostPcs.current.values()) { try { pc.close(); } catch { /* closed */ } }
+    guestHostPcs.current.clear();
+    for (const { pc } of guestRelays.current.values()) { try { pc.close(); } catch { /* closed */ } }
+    guestRelays.current.clear();
+    for (const { pc } of viewerGuestPcs.current.values()) { try { pc.close(); } catch { /* closed */ } }
+    viewerGuestPcs.current.clear();
+    if (guestPubPc.current) { try { guestPubPc.current.pc.close(); } catch { /* closed */ } guestPubPc.current = null; }
     stopHostMedia();
     setStudio(null);
     setComments([]);
     setAudience([]);
+    setGuests([]);
+    setGuestStreams({});
+    setPinnedId(null);
+    releaseSession({ kind: "host" });
   }, []);
+  endLiveRef.current = endLive;
 
   const toggleHostMic = useCallback(() => {
     setMicOn((on) => {
@@ -200,14 +258,155 @@ export function LiveProvider({ children }) {
       } catch (err) {
         console.warn("live offer failed:", err?.message);
       }
+      // Late-joining viewer: relay every guest already on stage to them.
+      for (const [gid, g] of guestHostPcs.current.entries()) {
+        if (g.stream.getTracks().length) relayGuestToViewer(gid, g.stream, socketId);
+      }
     };
     const onViewerLeft = ({ socketId }) => {
       setAudience((a) => a.filter((x) => x.socketId !== socketId));
       const e = hostPcs.current.get(socketId);
       if (e) { try { e.pc.close(); } catch { /* closed */ } hostPcs.current.delete(socketId); }
+      // Drop this viewer's guest relays (keyed `${guestId}:${socketId}`).
+      for (const [key, r] of guestRelays.current.entries()) {
+        if (key.endsWith(`:${socketId}`)) { try { r.pc.close(); } catch { /* closed */ } guestRelays.current.delete(key); }
+      }
     };
-    const onSignal = async ({ liveId, from, data }) => {
+    // Host: send one guest's stream to one viewer (relay pc keyed by guest+viewer).
+    const relayGuestToViewer = async (guestId, stream, viewerSocket) => {
+      const st = studioRef.current;
+      if (!st || st.liveId !== liveId) return;
+      const key = `${guestId}:${viewerSocket}`;
       try {
+        let entry = guestRelays.current.get(key);
+        if (!entry) {
+          const pc = new RTCPeerConnection({ iceServers: await getIceServers() });
+          entry = { pc, pending: [] };
+          guestRelays.current.set(key, entry);
+          pc.onicecandidate = (e) => e.candidate && socket.emit("live:signal", { liveId, to: viewerSocket, kind: "guest", guestId, data: { type: "candidate", candidate: e.candidate } });
+          pc.onconnectionstatechange = () => {
+            if (pc.connectionState === "failed") {
+              pc.createOffer({ iceRestart: true })
+                .then((o) => pc.setLocalDescription(o))
+                .then(() => socket.emit("live:signal", { liveId, to: viewerSocket, kind: "guest", guestId, data: { type: "offer", sdp: pc.localDescription } }))
+                .catch(() => {});
+            }
+          };
+        }
+        stream.getTracks().forEach((t) => {
+          if (!entry.pc.getSenders().some((s) => s.track === t)) entry.pc.addTrack(t, stream);
+        });
+        const offer = await entry.pc.createOffer();
+        await entry.pc.setLocalDescription(offer);
+        socket.emit("live:signal", { liveId, to: viewerSocket, kind: "guest", guestId, data: { type: "offer", sdp: entry.pc.localDescription } });
+      } catch { /* viewer may have left */ }
+    };
+
+    const onSignal = async ({ liveId, from, data, kind, guestId }) => {
+      try {
+        // ── Guest-speaker media (relayed through the host, keyed by guestId) ──
+        if (kind === "guest" || data?.kind === "guest") {
+          const st = studioRef.current;
+          const w = watchingRef.current;
+          const gid = guestId || data?.guestId || from;
+          if (st?.liveId === liveId && data.type === "offer") {
+            // Host: a guest is publishing. Receive it, then relay to viewers.
+            const pc = new RTCPeerConnection({ iceServers: await getIceServers() });
+            const stream = new MediaStream();
+            guestHostPcs.current.set(gid, { pc, stream, pending: [] });
+            pc.ontrack = (ev) => {
+              if (!stream.getTracks().includes(ev.track)) stream.addTrack(ev.track);
+              setGuestStreams((m) => ({ ...m, [gid]: stream }));
+              for (const viewerSocket of hostPcs.current.keys()) relayGuestToViewer(gid, stream, viewerSocket);
+            };
+            pc.onicecandidate = (ev) => ev.candidate && socket.emit("live:signal", { liveId, to: from, kind: "guest", guestId: gid, data: { type: "candidate", candidate: ev.candidate } });
+            pc.onconnectionstatechange = () => {
+              if (pc.connectionState === "failed") {
+                pc.createOffer({ iceRestart: true })
+                  .then((o) => pc.setLocalDescription(o))
+                  .then(() => socket.emit("live:signal", { liveId, to: from, kind: "guest", guestId: gid, data: { type: "offer", sdp: pc.localDescription } }))
+                  .catch(() => {});
+              }
+            };
+            await pc.setRemoteDescription(data.sdp);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            socket.emit("live:signal", { liveId, to: from, kind: "guest", guestId: gid, data: { type: "answer", sdp: pc.localDescription } });
+            for (const c of (guestHostPcs.current.get(gid)?.pending || []).splice(0)) await pc.addIceCandidate(c).catch(() => {});
+            return;
+          }
+          if (st?.liveId === liveId && data.type === "answer") {
+            // A viewer answered our guest-relay offer.
+            const relay = guestRelays.current.get(`${gid}:${from}`);
+            if (!relay) return;
+            await relay.pc.setRemoteDescription(data.sdp);
+            for (const c of relay.pending.splice(0)) await relay.pc.addIceCandidate(c).catch(() => {});
+            return;
+          }
+          if (st?.liveId === liveId && data.type === "candidate") {
+            const e = guestHostPcs.current.get(gid);
+            if (e) {
+              if (e.pc.remoteDescription) await e.pc.addIceCandidate(data.candidate).catch(() => {});
+              else e.pending.push(data.candidate);
+              return;
+            }
+            const relay = guestRelays.current.get(`${gid}:${from}`);
+            if (relay) {
+              if (relay.pc.remoteDescription) await relay.pc.addIceCandidate(data.candidate).catch(() => {});
+              else relay.pending.push(data.candidate);
+            }
+            return;
+          }
+          if (w?.liveId === liveId && data.type === "offer") {
+            // Viewer: the host is relaying a guest's video (one pc per guest).
+            let entry = viewerGuestPcs.current.get(gid);
+            if (!entry) {
+              const pc = new RTCPeerConnection({ iceServers: await getIceServers() });
+              const stream = new MediaStream();
+              entry = { pc, stream, pending: [] };
+              viewerGuestPcs.current.set(gid, entry);
+              pc.ontrack = (ev) => {
+                if (!stream.getTracks().includes(ev.track)) stream.addTrack(ev.track);
+                setGuestStreams((m) => ({ ...m, [gid]: stream }));
+              };
+              pc.onicecandidate = (ev) => ev.candidate && socket.emit("live:signal", { liveId, to: from, kind: "guest", guestId: gid, data: { type: "candidate", candidate: ev.candidate } });
+              pc.onconnectionstatechange = () => {
+                if (pc.connectionState === "failed") {
+                  pc.createOffer({ iceRestart: true })
+                    .then((o) => pc.setLocalDescription(o))
+                    .then(() => socket.emit("live:signal", { liveId, to: from, kind: "guest", guestId: gid, data: { type: "offer", sdp: pc.localDescription } }))
+                    .catch(() => {});
+                }
+              };
+            }
+            await entry.pc.setRemoteDescription(data.sdp);
+            const answer = await entry.pc.createAnswer();
+            await entry.pc.setLocalDescription(answer);
+            socket.emit("live:signal", { liveId, to: from, kind: "guest", guestId: gid, data: { type: "answer", sdp: pc.localDescription } });
+            for (const c of entry.pending.splice(0)) await entry.pc.addIceCandidate(c).catch(() => {});
+            return;
+          }
+          if (w?.liveId === liveId && data.type === "candidate") {
+            const v = viewerGuestPcs.current.get(gid);
+            if (!v) return;
+            if (v.pc.remoteDescription) await v.pc.addIceCandidate(data.candidate).catch(() => {});
+            else v.pending.push(data.candidate);
+            return;
+          }
+          // Guest receiving the host's answer / candidate.
+          if (guestPubPc.current && data.type === "answer") {
+            await guestPubPc.current.pc.setRemoteDescription(data.sdp);
+            for (const c of guestPubPc.current.pending.splice(0)) await guestPubPc.current.pc.addIceCandidate(c).catch(() => {});
+            return;
+          }
+          if (guestPubPc.current && data.type === "candidate") {
+            const g = guestPubPc.current;
+            if (g.pc.remoteDescription) await g.pc.addIceCandidate(data.candidate).catch(() => {});
+            else g.pending.push(data.candidate);
+          }
+          return;
+        }
+
         // Host receiving a viewer's answer / candidate
         const st = studioRef.current;
         if (st?.liveId === liveId) {
@@ -278,6 +477,84 @@ export function LiveProvider({ children }) {
       setRemoteStream(null);
       setWatching((cur) => (cur ? { ...cur, stage: "ended" } : cur));
     };
+    const inLive = (liveId) => studioRef.current?.liveId === liveId || watchingRef.current?.liveId === liveId;
+    const onCommentPinned = ({ liveId, comment }) => {
+      if (!inLive(liveId)) return;
+      setPinnedId(comment.id);
+      setComments((c) => c.map((x) => (x.id === comment.id ? { ...x, pinned: true } : { ...x, pinned: false })));
+    };
+    const onCommentUnpinned = ({ liveId }) => {
+      if (!inLive(liveId)) return;
+      setPinnedId(null);
+      setComments((c) => c.map((x) => ({ ...x, pinned: false })));
+    };
+    const onCommentRemoved = ({ liveId, commentId }) => {
+      if (!inLive(liveId)) return;
+      setComments((c) => c.filter((x) => x.id !== commentId));
+      setPinnedId((p) => (p === commentId ? null : p));
+    };
+    const onKicked = ({ liveId, blocked }) => {
+      if (watchingRef.current?.liveId !== liveId) return;
+      if (viewerPc.current) { try { viewerPc.current.pc.close(); } catch { /* closed */ } viewerPc.current = null; }
+      setRemoteStream(null);
+      setWatching({ stage: "error", liveId, error: blocked ? "You were removed from this live video." : "The host ended your connection." });
+    };
+    const onGuestState = ({ liveId, guests: g }) => {
+      if (!inLive(liveId)) return;
+      setGuests(g || []);
+      // Drop tiles/connections for any guest no longer on stage (host + viewer).
+      const ids = new Set((g || []).map((x) => String(x.userId)));
+      for (const gid of [...guestHostPcs.current.keys()]) if (!ids.has(String(gid))) dropGuest(gid);
+      for (const gid of [...viewerGuestPcs.current.keys()]) if (!ids.has(String(gid))) dropGuest(gid);
+    };
+    const onGuestJoined = ({ liveId, guest }) => {
+      if (studioRef.current?.liveId !== liveId) return;
+      setGuests((g) => [...g.filter((x) => x.userId !== guest.userId), { userId: guest.userId, name: guest.name, profilePicUrl: guest.profilePicUrl }]);
+    };
+    // Tear down one guest's host-side receive pc, its per-viewer relays, and its tile.
+    const dropGuest = (gid) => {
+      const h = guestHostPcs.current.get(gid);
+      if (h) { try { h.pc.close(); } catch { /* closed */ } guestHostPcs.current.delete(gid); }
+      for (const [key, r] of guestRelays.current.entries()) {
+        if (key.startsWith(`${gid}:`)) { try { r.pc.close(); } catch { /* closed */ } guestRelays.current.delete(key); }
+      }
+      const v = viewerGuestPcs.current.get(gid);
+      if (v) { try { v.pc.close(); } catch { /* closed */ } viewerGuestPcs.current.delete(gid); }
+      setGuestStreams((m) => { if (!(gid in m)) return m; const n = { ...m }; delete n[gid]; return n; });
+    };
+    const closeGuestMedia = () => {
+      for (const { pc } of guestHostPcs.current.values()) { try { pc.close(); } catch { /* closed */ } }
+      guestHostPcs.current.clear();
+      for (const { pc } of guestRelays.current.values()) { try { pc.close(); } catch { /* closed */ } }
+      guestRelays.current.clear();
+      for (const { pc } of viewerGuestPcs.current.values()) { try { pc.close(); } catch { /* closed */ } }
+      viewerGuestPcs.current.clear();
+      setGuestStreams({});
+    };
+    const onGuestLeft = ({ liveId, userId }) => {
+      if (studioRef.current?.liveId !== liveId) return;
+      if (userId) {
+        setGuests((g) => g.filter((x) => String(x.userId) !== String(userId)));
+        dropGuest(String(userId));
+      } else {
+        setGuests((g) => g.slice(1));
+        closeGuestMedia();
+      }
+    };
+    const onGuestRemoved = ({ liveId }) => {
+      if (watchingRef.current?.liveId === liveId) {
+        toast("You left the speaker position");
+        socketRef.current?.emit("live:guest-leave", { liveId });
+        setWatching((cur) => (cur ? { ...cur, asGuest: false } : cur));
+      }
+      setGuestStreams({});
+      if (guestPubPc.current) { try { guestPubPc.current.pc.close(); } catch { /* closed */ } guestPubPc.current = null; }
+    };
+    const onGuestInvite = (inv) => { setGuestInvite(inv); };
+    const onGuestInviteCancelled = ({ liveId }) => { setGuestInvite((cur) => (cur?.liveId === liveId ? null : cur)); };
+    const onCommentRestricted = () => { setRestricted(true); toast("The host muted your comments"); };
+    const onCommentRestored = () => { setRestricted(false); toast("You can comment again"); };
+
     socket.on("live:viewer-joined", onViewerJoined);
     socket.on("live:viewer-left", onViewerLeft);
     socket.on("live:signal", onSignal);
@@ -286,6 +563,18 @@ export function LiveProvider({ children }) {
     socket.on("live:joined", onJoined);
     socket.on("live:reaction", onReaction);
     socket.on("live:ended", onEnded);
+    socket.on("live:comment-pinned", onCommentPinned);
+    socket.on("live:comment-unpinned", onCommentUnpinned);
+    socket.on("live:comment-removed", onCommentRemoved);
+    socket.on("live:kicked", onKicked);
+    socket.on("live:guest-state", onGuestState);
+    socket.on("live:guest-joined", onGuestJoined);
+    socket.on("live:guest-left", onGuestLeft);
+    socket.on("live:guest-removed", onGuestRemoved);
+    socket.on("live:guest-invite", onGuestInvite);
+    socket.on("live:guest-invite-cancelled", onGuestInviteCancelled);
+    socket.on("live:comment-restricted", onCommentRestricted);
+    socket.on("live:comment-restored", onCommentRestored);
     return () => {
       socket.off("live:viewer-joined", onViewerJoined);
       socket.off("live:viewer-left", onViewerLeft);
@@ -295,6 +584,18 @@ export function LiveProvider({ children }) {
       socket.off("live:joined", onJoined);
       socket.off("live:reaction", onReaction);
       socket.off("live:ended", onEnded);
+      socket.off("live:comment-pinned", onCommentPinned);
+      socket.off("live:comment-unpinned", onCommentUnpinned);
+      socket.off("live:comment-removed", onCommentRemoved);
+      socket.off("live:kicked", onKicked);
+      socket.off("live:guest-state", onGuestState);
+      socket.off("live:guest-joined", onGuestJoined);
+      socket.off("live:guest-left", onGuestLeft);
+      socket.off("live:guest-removed", onGuestRemoved);
+      socket.off("live:guest-invite", onGuestInvite);
+      socket.off("live:guest-invite-cancelled", onGuestInviteCancelled);
+      socket.off("live:comment-restricted", onCommentRestricted);
+      socket.off("live:comment-restored", onCommentRestored);
     };
   }, [socket]);
 
@@ -305,6 +606,7 @@ export function LiveProvider({ children }) {
       closeHostPcs();
       stopHostMedia();
       setStudio(null);
+      releaseSession({ kind: "host" });
     }
   }, [connected]);
 
@@ -318,17 +620,39 @@ export function LiveProvider({ children }) {
     if (studioRef.current) return toast.error("End your own live video first.");
     const s = socketRef.current;
     if (!s?.connected) return toast.error("You're offline. Check your connection.");
+    // Moving between live videos is fine; a call or a broadcast is not.
+    const mineHere = heldHere();
+    if (mineHere && mineHere.kind !== "watch") {
+      return toast.error(`Leave your ${SESSION_LABELS[mineHere.kind] || "session"} first.`);
+    }
+    const otherTab = heldElsewhere();
+    if (otherTab) {
+      const preview = lives.find((l) => l.liveId === liveId);
+      raiseConflict({
+        holder: otherTab,
+        attempt: { kind: "watch", id: liveId, label: preview?.title || "Live video" },
+      });
+      return;
+    }
     closeViewer();
     setComments([]);
     setHearts([]);
     const preview = lives.find((l) => l.liveId === liveId);
     setWatching({ stage: "joining", liveId, live: preview || null });
+    holdSession(
+      { kind: "watch", id: liveId, label: preview?.title || "Live video" },
+      () => stopWatchingRef.current?.()
+    );
     s.emit("live:join", { liveId }, (res) => {
       if (!res?.ok) {
         setWatching({ stage: "error", liveId, live: preview || null, error: res?.error || "Couldn't open this live video." });
         return;
       }
       setComments(res.comments || []);
+      setPinnedId(res.pinnedId || null);
+      setRestricted(!!res.restricted);
+      setGuests(res.guests || []);
+      setGuestStreams({});
       setViewerCount(res.live?.viewers || 1);
       setWatching((cur) => (cur?.liveId === liveId ? { ...cur, live: res.live } : cur));
       // If the host's video hasn't arrived in 12s, say so.
@@ -341,10 +665,19 @@ export function LiveProvider({ children }) {
   const stopWatching = useCallback(() => {
     const w = watchingRef.current;
     if (w?.liveId) socketRef.current?.emit("live:leave", { liveId: w.liveId });
+    for (const { pc } of viewerGuestPcs.current.values()) { try { pc.close(); } catch { /* closed */ } }
+    viewerGuestPcs.current.clear();
+    if (guestPubPc.current) { try { guestPubPc.current.pc.close(); } catch { /* closed */ } guestPubPc.current = null; }
     closeViewer();
     setWatching(null);
     setComments([]);
+    setPinnedId(null);
+    setRestricted(false);
+    setGuests([]);
+    setGuestStreams({});
+    releaseSession({ kind: "watch" });
   }, []);
+  stopWatchingRef.current = stopWatching;
 
   const sendComment = useCallback((text) => {
     const id = studioRef.current?.liveId || watchingRef.current?.liveId;
@@ -354,6 +687,60 @@ export function LiveProvider({ children }) {
   const sendHeart = useCallback(() => {
     const id = watchingRef.current?.liveId;
     if (id) socketRef.current?.emit("live:react", { liveId: id });
+  }, []);
+
+  // Host moderation + guest management (server enforces host-only).
+  const hostAction = useCallback((action, extra = {}) => {
+    const id = studioRef.current?.liveId;
+    if (id) socketRef.current?.emit(`live:${action}`, { liveId: id, ...extra });
+  }, []);
+  const pinComment = useCallback((commentId) => hostAction("pin", { commentId }), [hostAction]);
+  const unpinComment = useCallback(() => hostAction("unpin"), [hostAction]);
+  const removeComment = useCallback((commentId) => hostAction("remove-comment", { commentId }), [hostAction]);
+  const restrictViewer = useCallback((userId) => hostAction("restrict", { userId }), [hostAction]);
+  const restoreViewer = useCallback((userId) => hostAction("restore", { userId }), [hostAction]);
+  const kickViewer = useCallback((userId, block) => hostAction("kick", { userId, block: !!block }), [hostAction]);
+  const inviteGuest = useCallback((userId) => hostAction("invite-guest", { userId }), [hostAction]);
+  const removeGuest = useCallback((userId) => hostAction("remove-guest", { userId }), [hostAction]);
+
+  // Viewer accepts a guest invite → publish camera/mic to the host.
+  const acceptGuest = useCallback(async () => {
+    const inv = guestInvite;
+    if (!inv?.hostSocket) return;
+    const s = socketRef.current;
+    const liveId = inv.liveId;
+    setGuestInvite(null);
+    s?.emit("live:guest-accept", { liveId });
+    try {
+      const st = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+      const pc = new RTCPeerConnection({ iceServers: await getIceServers() });
+      const pending = [];
+      const gid = user?._id || user?.id;
+      guestPubPc.current = { pc, pending, stream: st, guestId: gid };
+      st.getTracks().forEach((t) => pc.addTrack(t, st));
+      pc.onicecandidate = (e) => e.candidate && s.emit("live:signal", { liveId, to: inv.hostSocket, kind: "guest", guestId: gid, data: { type: "candidate", candidate: e.candidate } });
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      s.emit("live:signal", { liveId, to: inv.hostSocket, kind: "guest", guestId: gid, data: { type: "offer", sdp: pc.localDescription } });
+      setWatching((cur) => (cur ? { ...cur, asGuest: true } : cur));
+    } catch {
+      toast.error("Couldn't start your camera for the guest position.");
+      s?.emit("live:guest-reject", { liveId });
+    }
+  }, [guestInvite, user]);
+  const rejectGuest = useCallback(() => {
+    const inv = guestInvite;
+    if (inv) socketRef.current?.emit("live:guest-reject", { liveId: inv.liveId });
+    setGuestInvite(null);
+  }, [guestInvite]);
+  const leaveGuest = useCallback(() => {
+    const id = watchingRef.current?.liveId;
+    if (id) socketRef.current?.emit("live:guest-leave", { liveId: id });
+    if (guestPubPc.current) { try { guestPubPc.current.pc.close(); } catch { /* closed */ } guestPubPc.current = null; }
+    setWatching((cur) => (cur ? { ...cur, asGuest: false } : cur));
   }, []);
 
   // Signed out / tab closed → end everything.
@@ -378,9 +765,15 @@ export function LiveProvider({ children }) {
       studio, hostStream, micOn, openStudio, goLive, endLive, toggleHostMic, flipCamera, setStudio,
       watching, remoteStream, watch, stopWatching,
       comments, viewerCount, hearts, sendComment, sendHeart, audience,
+      pinnedId, restricted, guests, guestStreams, guestInvite,
+      pinComment, unpinComment, removeComment, restrictViewer, restoreViewer, kickViewer,
+      inviteGuest, removeGuest, acceptGuest, rejectGuest, leaveGuest,
     }),
     [lives, refreshList, studio, hostStream, micOn, openStudio, goLive, endLive, toggleHostMic, flipCamera,
-      watching, remoteStream, watch, stopWatching, comments, viewerCount, hearts, sendComment, sendHeart, audience]
+      watching, remoteStream, watch, stopWatching, comments, viewerCount, hearts, sendComment, sendHeart, audience,
+      pinnedId, restricted, guests, guestStreams, guestInvite,
+      pinComment, unpinComment, removeComment, restrictViewer, restoreViewer, kickViewer,
+      inviteGuest, removeGuest, acceptGuest, rejectGuest, leaveGuest]
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

@@ -69,7 +69,8 @@ const UserProfileInfo = ({
       .then((res) => {
         const { connections: c = [], pendingConnections = [] } = res.data.data || {};
         if (ids(c).includes(me)) setConnectionStatus("connected");
-        else if (ids(pendingConnections).includes(me)) setConnectionStatus("pending");
+        else if (pendingConnections.some((pc) => String(pc._id) === me && pc.direction === "incoming")) setConnectionStatus("pending_in");
+        else if (pendingConnections.some((pc) => String(pc._id) === me && pc.direction === "outgoing")) setConnectionStatus("pending_out");
         else setConnectionStatus("none");
       })
       .catch(() => setConnectionStatus("none"));
@@ -120,11 +121,43 @@ const UserProfileInfo = ({
       await axiosBase.get(`${BASE}api/user/connect?userId=${currentUser._id}&id=${user._id}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      setConnectionStatus("pending");
+      setConnectionStatus("pending_out");
     } catch (err) {
       console.error("Connection error:", err);
       setConnectionStatus("none");
       showAlert?.("Couldn't send the request. Try again.", "error");
+    }
+  };
+
+  const handleAcceptConnection = async () => {
+    if (!user || !currentUser || connectionStatus !== "pending_in") return;
+    setConnectionStatus("loading");
+    try {
+      await axiosBase.get(`${BASE}api/user/accept?id=${user._id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setConnectionStatus("connected");
+      showAlert?.("Connection accepted!", "success");
+    } catch (err) {
+      console.error("Accept connection error:", err);
+      setConnectionStatus("pending_in");
+      showAlert?.("Couldn't accept the request. Try again.", "error");
+    }
+  };
+
+  const handleDeclineConnection = async () => {
+    if (!user || !currentUser || connectionStatus !== "pending_in") return;
+    setConnectionStatus("loading");
+    try {
+      await axiosBase.get(`${BASE}api/user/decline?id=${user._id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setConnectionStatus("none");
+      showAlert?.("Connection declined.", "success");
+    } catch (err) {
+      console.error("Decline connection error:", err);
+      setConnectionStatus("pending_in");
+      showAlert?.("Couldn't decline the request. Try again.", "error");
     }
   };
 
@@ -186,11 +219,7 @@ const UserProfileInfo = ({
         <div className="pf-hero-top">
           <div className="pf-avatar">
             <ProfileAvatar
-              user={{
-                name: user.name || "User",
-                profilePicUrl: user.profilePicUrl,
-                profilePicBackground: user.profilePicBackground,
-              }}
+              user={user}
               size="100%"
             />
             {presence?.online && <span className="pf-presence-dot" title="Active now" />}
@@ -227,9 +256,26 @@ const UserProfileInfo = ({
                   <button type="button" className="pf-btn pf-btn--muted" disabled>
                     <UserCheck /> <span className="pf-btn-label-optional">Connected</span>
                   </button>
-                ) : connectionStatus === "pending" ? (
+                ) : connectionStatus === "pending_in" ? (
+                  <>
+                    <button
+                      type="button"
+                      className="pf-btn pf-btn--primary"
+                      onClick={handleAcceptConnection}
+                    >
+                      <UserCheck /> <span className="pf-btn-label-optional">Accept request</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="pf-btn pf-btn--outline"
+                      onClick={handleDeclineConnection}
+                    >
+                      <X /> Decline
+                    </button>
+                  </>
+                ) : connectionStatus === "pending_out" ? (
                   <button type="button" className="pf-btn pf-btn--muted" disabled>
-                    <Clock /> <span className="pf-btn-label-optional">Pending</span>
+                    <Clock /> <span className="pf-btn-label-optional">Request sent</span>
                   </button>
                 ) : (
                   <button
